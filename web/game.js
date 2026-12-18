@@ -123,7 +123,7 @@ function lobby() {
       <div class="layer grid">${portraits.map(src=>`<img src="${esc(src)}" alt="" draggable="false">`).join('')}</div>
       <div class="layer tint"></div>
       <div class="copy">
-        <h2>${esc(title(p))}</h2>
+        <h2>${isFemale ? t('Best<br>actress','Лучшая<br>актриса') : t('Best<br>actor','Лучший<br>актёр')}</h2>
         <p class="cast-count"><strong>${actors.size}</strong><span>${isFemale ? t('ACTRESSES','АКТРИС') : t('ACTORS',quantity(actors.size,'АКТЁР','АКТЁРА','АКТЁРОВ'))}</span></p>
         <div class="acts">
           <button class="start" ${pk} data-act="${ongoing?'resume':'setup'}">${ongoing?t('Resume bracket','Продолжить турнир'):t('Enter championship','Начать турнир')}</button>
@@ -141,7 +141,7 @@ function lobby() {
 function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
   const SC = 1.2, GAIN = 1.6;
-  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true;
+  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true, opening = false;
   const st = new Map(sides.map(s => [s, {dx:0, dy:0, lx:null, ly:null, ox:0, oy:0}]));
   const set = k => {
     active = k;
@@ -195,8 +195,9 @@ function splitMenu(split) {
     s.addEventListener('pointerenter', e => { snap = false; if (e.pointerType === 'mouse') { set(s.dataset.k); start(s, e); kick(800); } });
     s.addEventListener('focusin', () => { if (active !== s.dataset.k) { set(s.dataset.k); start(s); } kick(800); });
     s.addEventListener('pointerdown', e => {
+      opening = false;
       if (e.pointerType === 'mouse') return;
-      if (active !== s.dataset.k) { set(s.dataset.k); start(s, e); kick(800); return; }
+      if (active !== s.dataset.k) { opening = true; set(s.dataset.k); start(s, e); kick(800); return; }
       const p = st.get(s); p.lx = e.clientX; p.ly = e.clientY;
     });
     s.addEventListener('pointermove', e => {
@@ -205,7 +206,8 @@ function splitMenu(split) {
       aim(s, e); kick();
     });
     // a tap on a closed half only opens it; its buttons work once it is open
-    s.addEventListener('click', e => { if (!s.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); } }, true);
+    // (the half is already .on by click time, so remember that this tap opened it)
+    s.addEventListener('click', e => { if (opening || !s.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); } opening = false; }, true);
   });
   split.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse') return;
@@ -217,6 +219,12 @@ function splitMenu(split) {
   // start already framed on the lead portraits, without a visible glide
   const settle = () => { snap = true; tick(performance.now()); snap = false; };
   requestAnimationFrame(settle);
+  // re-frame without a glide when the window or phone orientation changes
+  let lastW = split.clientWidth, lastH = split.clientHeight;
+  new ResizeObserver(() => {
+    if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
+    lastW = split.clientWidth; lastH = split.clientHeight; settle();
+  }).observe(split);
   sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => { if (!active) settle(); }, {once:true})));
 }
 function setup() {

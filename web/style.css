@@ -207,6 +207,11 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 .split .side.off .copy {opacity:.5;--cs:.62}
 .split h2 {font:normal 500 clamp(34px,5.2vw,74px)/.95 Georgia,serif;letter-spacing:-.05em;margin:0;text-transform:none}
 html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
+@media(max-height:520px) and (orientation:landscape){
+  .split.split {flex-direction:row;height:calc(100dvh - 86px);min-height:240px;max-height:none}
+  .split h2,html[lang=ru] .split h2 {font-size:clamp(24px,4vw,40px)}
+  .split .copy {padding:16px 22px}
+}
 .split .cast-count {margin:14px 0 22px}
 .split .s-actresses .cast-count {justify-content:flex-end}
 .split .acts {display:grid;gap:8px;justify-items:start;max-height:0;opacity:0;visibility:hidden;overflow:hidden;transition:max-height .6s,opacity .4s,visibility .4s}
