@@ -138,13 +138,14 @@ function lobby() {
   splitMenu(app.querySelector('.split'));
 }
 // Split main menu: the hovered (or tapped) half widens; moving the pointer pans its portraits.
+let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
 function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
   const SC = 1.2, GAIN = 1.6;
   let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true, opening = false;
   const st = new Map(sides.map(s => [s, {dx:0, dy:0, lx:null, ly:null, ox:0, oy:0}]));
   const set = k => {
-    active = k;
+    active = menuOpen = k;
     sides.forEach((s,i) => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
     const i = sides.findIndex(s => s.dataset.k === k);
     split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
@@ -215,7 +216,7 @@ function splitMenu(split) {
     tpx = (e.clientX - r.left) / r.width * 2 - 1; tpy = (e.clientY - r.top) / r.height * 2 - 1; kick();
   });
   split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { set(''); tpx = tpy = 0; kick(800); } });
-  set('');
+  set(matchMedia('(hover: hover)').matches ? '' : menuOpen);
   // start already framed on the lead portraits, without a visible glide
   const settle = () => { snap = true; tick(performance.now()); snap = false; };
   requestAnimationFrame(settle);
@@ -511,7 +512,8 @@ const actions={setup,begin,resume:showGame,lobby,standings};
 document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if(!button) return;
-  if(button.dataset.pack && button.dataset.pack!==pack.id) selectPack(button.dataset.pack);
+  // switch championship quietly so the menu keeps the opened half
+  if(button.dataset.pack && button.dataset.pack!==pack.id) { selectPack(button.dataset.pack, true); save('big-championship:pack', pack.id); }
   if(button.dataset.rank) standings(button.dataset.rank);
   if(button.dataset.act) actions[button.dataset.act]();
   if(button.dataset.works) showWorks(button.dataset.works);
