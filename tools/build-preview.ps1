@@ -9,7 +9,7 @@ $stage = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ("bi
 Copy-Item "$workspace/android/app/src/main/res" "$stage/res" -Recurse
 Copy-Item "$workspace/web" "$stage/assets" -Recurse
 Copy-Item "$workspace/android/app/src/main/java/studio/kinoduel/game/MainActivity.java" $stage
-$manifest = (Get-Content "$workspace/android/app/src/main/AndroidManifest.xml" -Raw).Replace('<manifest ', '<manifest package="studio.kinoduel.game.preview" android:versionCode="9" android:versionName="0.4.1" ').Replace(' android:enableOnBackInvokedCallback="false"','').Replace('android:name=".MainActivity"','android:name="studio.kinoduel.game.MainActivity"')
+$manifest = (Get-Content "$workspace/android/app/src/main/AndroidManifest.xml" -Raw).Replace('<manifest ', '<manifest package="studio.kinoduel.game.preview" android:versionCode="10" android:versionName="0.4.2" ').Replace(' android:enableOnBackInvokedCallback="false"','').Replace('android:name=".MainActivity"','android:name="studio.kinoduel.game.MainActivity"')
 Set-Content "$stage/AndroidManifest.xml" -Encoding utf8 $manifest
 Push-Location $stage
 try {

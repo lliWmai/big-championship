@@ -69,16 +69,12 @@ function selectPack(id) {
     } catch { lastResult = null; }
   }
   save('big-championship:pack', pack.id);
-  lobby();
 }
 function modal(html) {
   dialog.querySelector('section').innerHTML = html;
   if (!dialog.open) dialog.showModal();
 }
 
-function poster(photo) {
-  return '<img loading="lazy" src="'+esc(photo)+'" alt="">';
-}
 function shuffled(items) {
   const order = [...items];
   for (let i = order.length - 1; i > 0; i--) {
@@ -103,26 +99,113 @@ function show(html) {
   app.innerHTML = html;
   window.scrollTo(0, 0);
 }
+const COVERS = {
+  'hollywood-creator-v1': ['cover-al-pacino.jpg','performances/andrew-garfield.jpg','performances/anthony-hopkins.jpg','performances/ben-affleck.jpg'],
+  'best-actress-v1': ['cover-anne-hathaway.jpg','cover-amy-adams.jpg','cover-cameron-diaz.jpg','cover-megan-fox.jpg']
+};
+let openHalf = '';
+function lobbyHalf() {
+  const ongoing = run && run.votes.length < run.seed.length-1;
+  const name = female() ? t('Best<br>actress','Лучшая<br>актриса') : t('Best<br>actor','Лучший<br>актёр');
+  const people = female() ? t('ACTRESSES',quantity(actors.size,'АКТРИСА','АКТРИСЫ','АКТРИС')) : t('ACTORS',quantity(actors.size,'АКТЁР','АКТЁРА','АКТЁРОВ'));
+  const act = (name,style,label,extra='') => `<button type="button" class="${style}" data-pack="${esc(pack.id)}" data-act="${name}"${extra}>${label}</button>`;
+  return `<div class="side ${female()?'s-actresses':'s-actors'}" role="group" tabindex="0" data-half="${esc(pack.id)}" aria-label="${esc(title(pack))}">
+    <div class="layer grid" aria-hidden="true">${(COVERS[pack.id] || pack.actors.slice(0,4).map(a => a.photo)).map(src => `<img src="${esc(src)}" alt="" draggable="false">`).join('')}</div>
+    <div class="layer tint"></div>
+    <div class="copy">
+      <h1>${name}</h1>
+      <p class="count"><strong>${actors.size}</strong>${people}</p>
+      <div class="acts">
+        ${ongoing ? act('resume','enter',t('Resume bracket','Продолжить турнир')) : act('setup','enter',t('Enter championship','Начать турнир'))}
+        ${ongoing ? act('setup','again',t('Start a new bracket','Новый турнир')) : run ? act('resume','again',t('View champion','Победитель')) : ''}
+        ${act('standings','rank',rankingTitle(),' aria-haspopup="dialog"')}
+      </div>
+    </div>
+  </div>`;
+}
 function lobby() {
   scene = 'lobby';
-  const portraits = pack.id === 'hollywood-creator-v1'
-    ? ['cover-al-pacino.jpg', ...['andrew-garfield','anthony-hopkins','ben-affleck'].map(id => actors.get(id).photo)]
-    : female() ? ['anne-hathaway','amy-adams','cameron-diaz','megan-fox'].map(id => 'cover-'+id+'.jpg')
-    : pack.actors.slice(0,4).map(actor => actor.photo);
-  const ongoing = run && run.votes.length < run.seed.length-1;
-  const select = '<nav class="championships" aria-label="'+t('Championship','Чемпионат')+'">'+PACKS.map(p=>'<button type="button" data-pack="'+esc(p.id)+'" aria-pressed="'+(p===pack)+'">'+(p.id==='best-actress-v1'?t('Actresses','Актрисы'):t('Actors','Актёры'))+'</button>').join('')+'</nav>';
-  const secondary = run ? `<button class="start start-small" data-act="${ongoing?'setup':'resume'}">${ongoing?t('Start a new bracket','Новый турнир'):t('View champion','Победитель')}</button>` : '';
-  show(`${select}<section class="hero">
-    <div class="hero-copy">
-      <h1>${esc(title(pack))}</h1>
-      <p class="cast-count"><strong>${actors.size}</strong><span>${female() ? t("ACTRESSES","АКТРИС") : t("ACTORS",quantity(actors.size,"АКТЁР","АКТЁРА","АКТЁРОВ"))}</span></p>
-      <button class="start" data-act="${ongoing?'resume':'setup'}">${ongoing?t('Resume bracket','Продолжить турнир'):t('Enter championship','Начать турнир')}</button>
-      ${secondary}
-      <button class="lobby-ranking" data-act="standings" aria-haspopup="dialog">${rankingTitle()}</button>
-    </div>
-    <div class="collage" aria-hidden="true">${portraits.map(poster).join('')}</div>
-  </section>`);
-
+  // Each half shows its own saved bracket; the current championship stays selected.
+  const current = [pack,actors,run,lastResult];
+  const halves = PACKS.map(p => {
+    if (p === current[0]) [pack,actors,run,lastResult] = current; else selectPack(p.id);
+    return lobbyHalf();
+  });
+  [pack,actors,run,lastResult] = current;
+  save('big-championship:pack', pack.id);
+  show(`<section class="split" aria-label="${t('Choose a championship','Выбор чемпионата')}">${halves.join('')}<div class="seam"></div></section>`);
+  splitMenu(app.querySelector('.split'));
+}
+function splitMenu(split) {
+  const sides = [...split.querySelectorAll('.side')], first = sides[0].dataset.half;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (n,a,b) => Math.min(Math.max(n,a),b);
+  const state = new Map(sides.map(side => [side,{dx:0,dy:0,lx:null,ly:null,x:0,y:0}]));
+  let px=0, py=0, aimX=0, aimY=0, frame=0, until=0, opening=false;
+  const open = id => {
+    openHalf = id;
+    split.classList.toggle('a', id === first);
+    split.classList.toggle('b', Boolean(id) && id !== first);
+    split.style.setProperty('--seam', (!id ? .5 : id === first ? 1.7/2.25 : .55/2.25)*100+'%');
+  };
+  const tick = now => {
+    px += (aimX-px)*(calm?1:.12); py += (aimY-py)*(calm?1:.12);
+    let busy = Math.abs(aimX-px)+Math.abs(aimY-py) > .001 || now < until;
+    for (const side of sides) {
+      const grid = side.querySelector('.grid'), pan = state.get(side);
+      let x=0, y=0;
+      if (side.dataset.half === openHalf) {
+        // Let the portraits travel only as far as they still cover the half.
+        const zoom=1.2, w=grid.offsetWidth, h=grid.offsetHeight;
+        const left=grid.offsetLeft+w*(1-zoom)/2, top=grid.offsetTop+h*(1-zoom)/2;
+        const baseX=px*-26+(openHalf===first?-14:14), baseY=py*-18;
+        const width=Math.max(w,grid.scrollWidth)*zoom, height=Math.max(h,grid.scrollHeight)*zoom;
+        x=clamp(-pan.dx*1.6, Math.min(side.clientWidth-left-width-baseX,0), Math.max(-left-baseX,0));
+        y=clamp(-pan.dy*1.6, Math.min(side.clientHeight-top-height-baseY,0), Math.max(-top-baseY,0));
+        pan.dx=-x/1.6; pan.dy=-y/1.6;
+      }
+      pan.x += (x-pan.x)*(calm?1:.1); pan.y += (y-pan.y)*(calm?1:.1);
+      busy ||= Math.abs(x-pan.x)+Math.abs(y-pan.y) > .2;
+      grid.style.setProperty('--tx',pan.x.toFixed(1)+'px');
+      grid.style.setProperty('--ty',pan.y.toFixed(1)+'px');
+      side.style.setProperty('--px',px.toFixed(3));
+      side.style.setProperty('--py',py.toFixed(3));
+    }
+    frame = busy && split.isConnected ? requestAnimationFrame(tick) : 0;
+  };
+  const wake = (ms=0) => { until=Math.max(until,performance.now()+ms); frame ||= requestAnimationFrame(tick); };
+  const choose = (side,event) => {
+    Object.assign(state.get(side),{dx:0,dy:0,lx:event?.clientX ?? null,ly:event?.clientY ?? null});
+    open(side.dataset.half); wake(800);
+  };
+  for (const side of sides) {
+    const pan = state.get(side), opened = () => side.dataset.half === openHalf;
+    side.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse') choose(side,event)});
+    side.addEventListener('focusin',()=>{if(!opened()) choose(side)});
+    side.addEventListener('pointerdown',event=>{
+      opening = false;
+      if (event.pointerType==='mouse') return;
+      if (!opened()) { opening = true; choose(side,event); }
+      else { pan.lx=event.clientX; pan.ly=event.clientY; }
+    });
+    side.addEventListener('pointermove',event=>{
+      if (!opened() || event.pointerType!=='mouse' && !event.buttons) return;
+      if (pan.lx!==null) { pan.dx+=event.clientX-pan.lx; pan.dy+=event.clientY-pan.ly; }
+      pan.lx=event.clientX; pan.ly=event.clientY; wake();
+    });
+  }
+  // The tap that opens a half must not also press a button that appears under the finger.
+  split.addEventListener('click',event=>{
+    if (opening && event.detail) { event.preventDefault(); event.stopPropagation(); }
+    opening = false;
+  },true);
+  split.addEventListener('pointermove',event=>{
+    if (event.pointerType!=='mouse') return;
+    const box=split.getBoundingClientRect();
+    aimX=(event.clientX-box.left)/box.width*2-1; aimY=(event.clientY-box.top)/box.height*2-1; wake();
+  });
+  split.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse'){open('');aimX=aimY=0;wake(800)}});
+  open(openHalf);
 }
 function setup() {
   size = sizes().at(-1);
@@ -441,6 +524,7 @@ document.querySelector('#language').onchange = event => {
 updateHeader();
 window.gameBack=()=>{if(dialog.open){dialog.close();return true}if(ranking.open){ranking.close();return true}if(scene!=='lobby'){lobby();return true}return false};
 selectPack(read('big-championship:pack'));
+lobby();
 
 
 
