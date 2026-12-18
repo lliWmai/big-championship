@@ -107,7 +107,7 @@ function lobby() {
   scene = 'lobby';
   const portraits = pack.id === 'hollywood-creator-v1'
     ? ['cover-al-pacino.jpg', ...['andrew-garfield','anthony-hopkins','ben-affleck'].map(id => actors.get(id).photo)]
-    : female() ? ['anne-hathaway','amy-adams','alicia-silverstone','megan-fox'].map(id => 'cover-'+id+'.jpg')
+    : female() ? ['anne-hathaway','amy-adams','cameron-diaz','megan-fox'].map(id => 'cover-'+id+'.jpg')
     : pack.actors.slice(0,4).map(actor => actor.photo);
   const ongoing = run && run.votes.length < run.seed.length-1;
   const select = '<nav class="championships" aria-label="'+t('Championship','Чемпионат')+'">'+PACKS.map(p=>'<button type="button" data-pack="'+esc(p.id)+'" aria-pressed="'+(p===pack)+'">'+(p.id==='best-actress-v1'?t('Actresses','Актрисы'):t('Actors','Актёры'))+'</button>').join('')+'</nav>';
