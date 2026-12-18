@@ -225,7 +225,7 @@ function showGame() {
   hint.onkeydown = e => { if (e.key === 'Escape') {setOpen(false);toggle.focus()} };
 }
 const tournamentId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-const scoreUrl = () => 'https://big-championship-scores.daintymeerkat5.chatgpt.site/rankings' + (female() ? '/actresses' : '');
+const scoreUrl = () => 'https://big-championship-scores.championship-scores.workers.dev/rankings' + (female() ? '/actresses' : '');
 const historyPrefix = () => key()+':completed:';
 const syncing=new Map();
 function historyRecords() {

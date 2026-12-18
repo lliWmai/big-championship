@@ -1,0 +1,9 @@
+name = "big-championship-scores"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "big-championship-scores"
+database_id = "6bed33be-07d4-4d31-a9e5-9d0480518a2a"
+migrations_dir = "migrations"
