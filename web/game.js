@@ -51,7 +51,7 @@ function bracket(state) {
   }
   return {round, index, matches, pair: round.slice(index,index+2)};
 }
-function selectPack(id) {
+function selectPack(id, quiet) {
   pack = PACKS.find(item => item.id === id) || PACKS[0];
   actors = new Map(pack.actors.map(a => [a.id,a]));
   run = read(key());
@@ -68,13 +68,18 @@ function selectPack(id) {
       save(key()+':result',lastResult);
     } catch { lastResult = null; }
   }
+  if (quiet) return;
   save('big-championship:pack', pack.id);
+  lobby();
 }
 function modal(html) {
   dialog.querySelector('section').innerHTML = html;
   if (!dialog.open) dialog.showModal();
 }
 
+function poster(photo) {
+  return '<img loading="lazy" src="'+esc(photo)+'" alt="">';
+}
 function shuffled(items) {
   const order = [...items];
   for (let i = order.length - 1; i > 0; i--) {
@@ -99,113 +104,120 @@ function show(html) {
   app.innerHTML = html;
   window.scrollTo(0, 0);
 }
-const COVERS = {
-  'hollywood-creator-v1': ['cover-al-pacino.jpg','performances/andrew-garfield.jpg','performances/anthony-hopkins.jpg','performances/ben-affleck.jpg'],
-  'best-actress-v1': ['cover-anne-hathaway.jpg','cover-amy-adams.jpg','cover-cameron-diaz.jpg','cover-megan-fox.jpg']
-};
-let openHalf = '';
-function lobbyHalf() {
-  const ongoing = run && run.votes.length < run.seed.length-1;
-  const name = female() ? t('Best<br>actress','Лучшая<br>актриса') : t('Best<br>actor','Лучший<br>актёр');
-  const people = female() ? t('ACTRESSES',quantity(actors.size,'АКТРИСА','АКТРИСЫ','АКТРИС')) : t('ACTORS',quantity(actors.size,'АКТЁР','АКТЁРА','АКТЁРОВ'));
-  const act = (name,style,label,extra='') => `<button type="button" class="${style}" data-pack="${esc(pack.id)}" data-act="${name}"${extra}>${label}</button>`;
-  return `<div class="side ${female()?'s-actresses':'s-actors'}" role="group" tabindex="0" data-half="${esc(pack.id)}" aria-label="${esc(title(pack))}">
-    <div class="layer grid" aria-hidden="true">${(COVERS[pack.id] || pack.actors.slice(0,4).map(a => a.photo)).map(src => `<img src="${esc(src)}" alt="" draggable="false">`).join('')}</div>
-    <div class="layer tint"></div>
-    <div class="copy">
-      <h1>${name}</h1>
-      <p class="count"><strong>${actors.size}</strong>${people}</p>
-      <div class="acts">
-        ${ongoing ? act('resume','enter',t('Resume bracket','Продолжить турнир')) : act('setup','enter',t('Enter championship','Начать турнир'))}
-        ${ongoing ? act('setup','again',t('Start a new bracket','Новый турнир')) : run ? act('resume','again',t('View champion','Победитель')) : ''}
-        ${act('standings','rank',rankingTitle(),' aria-haspopup="dialog"')}
-      </div>
-    </div>
-  </div>`;
-}
 function lobby() {
   scene = 'lobby';
-  // Each half shows its own saved bracket; the current championship stays selected.
-  const current = [pack,actors,run,lastResult];
-  const halves = PACKS.map(p => {
-    if (p === current[0]) [pack,actors,run,lastResult] = current; else selectPack(p.id);
-    return lobbyHalf();
+  const current = pack.id;
+  // Each half of the split menu needs its own championship's saved state.
+  const sides = PACKS.map(p => {
+    selectPack(p.id, true);
+    const isFemale = female();
+    const ongoing = run && run.votes.length < run.seed.length-1;
+    const portraits = isFemale
+      ? ['anne-hathaway','amy-adams','cameron-diaz','megan-fox'].map(id => 'cover-'+id+'.jpg')
+      : p.id === 'hollywood-creator-v1'
+        ? ['cover-al-pacino.jpg', ...['andrew-garfield','anthony-hopkins','ben-affleck'].map(id => actors.get(id)?.photo).filter(Boolean)]
+        : p.actors.slice(0,4).map(actor => actor.photo);
+    const pk = 'data-pack="'+esc(p.id)+'"';
+    const secondary = run ? `<button class="start start-small" ${pk} data-act="${ongoing?'setup':'resume'}">${ongoing?t('Start a new bracket','Новый турнир'):t('View champion','Победитель')}</button>` : '';
+    return `<div class="side ${isFemale?'s-actresses':'s-actors'}" data-k="${esc(p.id)}" tabindex="0">
+      <div class="layer grid">${portraits.map(src=>`<img src="${esc(src)}" alt="" draggable="false">`).join('')}</div>
+      <div class="layer tint"></div>
+      <div class="copy">
+        <h2>${esc(title(p))}</h2>
+        <p class="cast-count"><strong>${actors.size}</strong><span>${isFemale ? t('ACTRESSES','АКТРИС') : t('ACTORS',quantity(actors.size,'АКТЁР','АКТЁРА','АКТЁРОВ'))}</span></p>
+        <div class="acts">
+          <button class="start" ${pk} data-act="${ongoing?'resume':'setup'}">${ongoing?t('Resume bracket','Продолжить турнир'):t('Enter championship','Начать турнир')}</button>
+          ${secondary}
+          <button class="lobby-ranking" ${pk} data-act="standings" aria-haspopup="dialog">${rankingTitle()}</button>
+        </div>
+      </div>
+    </div>`;
   });
-  [pack,actors,run,lastResult] = current;
-  save('big-championship:pack', pack.id);
-  show(`<section class="split" aria-label="${t('Choose a championship','Выбор чемпионата')}">${halves.join('')}<div class="seam"></div></section>`);
+  selectPack(current, true);
+  show(`<section class="split" aria-label="${t('Championships','Чемпионаты')}">${sides.join('')}<div class="seam"></div></section>`);
   splitMenu(app.querySelector('.split'));
 }
+// Split main menu: the hovered (or tapped) half widens; moving the pointer pans its portraits.
 function splitMenu(split) {
-  const sides = [...split.querySelectorAll('.side')], first = sides[0].dataset.half;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const clamp = (n,a,b) => Math.min(Math.max(n,a),b);
-  const state = new Map(sides.map(side => [side,{dx:0,dy:0,lx:null,ly:null,x:0,y:0}]));
-  let px=0, py=0, aimX=0, aimY=0, frame=0, until=0, opening=false;
-  const open = id => {
-    openHalf = id;
-    split.classList.toggle('a', id === first);
-    split.classList.toggle('b', Boolean(id) && id !== first);
-    split.style.setProperty('--seam', (!id ? .5 : id === first ? 1.7/2.25 : .55/2.25)*100+'%');
+  const sides = [...split.querySelectorAll('.side')];
+  const SC = 1.2, GAIN = 1.6;
+  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true;
+  const st = new Map(sides.map(s => [s, {dx:0, dy:0, lx:null, ly:null, ox:0, oy:0}]));
+  const set = k => {
+    active = k;
+    sides.forEach((s,i) => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
+    const i = sides.findIndex(s => s.dataset.k === k);
+    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
   };
-  const tick = now => {
-    px += (aimX-px)*(calm?1:.12); py += (aimY-py)*(calm?1:.12);
-    let busy = Math.abs(aimX-px)+Math.abs(aimY-py) > .001 || now < until;
-    for (const side of sides) {
-      const grid = side.querySelector('.grid'), pan = state.get(side);
-      let x=0, y=0;
-      if (side.dataset.half === openHalf) {
-        // Let the portraits travel only as far as they still cover the half.
-        const zoom=1.2, w=grid.offsetWidth, h=grid.offsetHeight;
-        const left=grid.offsetLeft+w*(1-zoom)/2, top=grid.offsetTop+h*(1-zoom)/2;
-        const baseX=px*-26+(openHalf===first?-14:14), baseY=py*-18;
-        const width=Math.max(w,grid.scrollWidth)*zoom, height=Math.max(h,grid.scrollHeight)*zoom;
-        x=clamp(-pan.dx*1.6, Math.min(side.clientWidth-left-width-baseX,0), Math.max(-left-baseX,0));
-        y=clamp(-pan.dy*1.6, Math.min(side.clientHeight-top-height-baseY,0), Math.max(-top-baseY,0));
-        pan.dx=-x/1.6; pan.dy=-y/1.6;
+  const start = (s, e) => { const p = st.get(s); p.dx = p.dy = 0; p.lx = e ? e.clientX : null; p.ly = e ? e.clientY : null; };
+  const aim = (s, e) => {
+    const p = st.get(s);
+    if (p.lx === null) { p.lx = e.clientX; p.ly = e.clientY; return; }
+    p.dx += e.clientX - p.lx; p.dy += e.clientY - p.ly; p.lx = e.clientX; p.ly = e.clientY;
+  };
+  const tick = time => {
+    if (!split.isConnected) { raf = 0; return; }
+    px += (tpx - px) * .12; py += (tpy - py) * .12;
+    let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .001 || time < until;
+    sides.forEach((s, i) => {
+      const g = s.querySelector('.grid'), p = st.get(s);
+      let gx = 0, gy = 0;
+      const c = (n, a, b) => Math.min(Math.max(n, a), b);
+      if (s.dataset.k !== active) {
+        // at rest, centre the half on its lead portrait (Garfield / Hathaway)
+        const f = g.children[i === 0 ? 1 : 0];
+        if (f) {
+          const sc = 1.06, Wb = g.offsetWidth, Hb = g.offsetHeight, W = Math.max(Wb, g.scrollWidth), H = Math.max(Hb, g.scrollHeight);
+          const vl = g.offsetLeft + Wb * (1 - sc) / 2, vt = g.offsetTop + Hb * (1 - sc) / 2;
+          const bx = px * -26 + (s.classList.contains('off') ? (i === 0 ? -40 : 40) : (i === 0 ? -14 : 14)), by = py * -18;
+          const cx = vl + (f.offsetLeft + f.offsetWidth / 2) * sc + bx, cy = vt + (f.offsetTop + f.offsetHeight * .45) * sc + by;
+          gx = c(s.clientWidth / 2 - cx, Math.min(s.clientWidth - (vl + W * sc) - bx, 0), Math.max(-vl - bx, 0));
+          gy = c(s.clientHeight / 2 - cy, Math.min(s.clientHeight - (vt + H * sc) - by, 0), Math.max(-vt - by, 0));
+        }
+      } else {
+        const Wb = g.offsetWidth, Hb = g.offsetHeight, W = Math.max(Wb, g.scrollWidth), H = Math.max(Hb, g.scrollHeight);
+        const vl = g.offsetLeft + Wb * (1 - SC) / 2, vt = g.offsetTop + Hb * (1 - SC) / 2;
+        const bx = px * -26 + (i === 0 ? -14 : 14), by = py * -18;
+        gx = c(-p.dx * GAIN, Math.min(s.clientWidth - (vl + W * SC) - bx, 0), Math.max(-vl - bx, 0));
+        gy = c(-p.dy * GAIN, Math.min(s.clientHeight - (vt + H * SC) - by, 0), Math.max(-vt - by, 0));
+        p.dx = -gx / GAIN; p.dy = -gy / GAIN;
       }
-      pan.x += (x-pan.x)*(calm?1:.1); pan.y += (y-pan.y)*(calm?1:.1);
-      busy ||= Math.abs(x-pan.x)+Math.abs(y-pan.y) > .2;
-      grid.style.setProperty('--tx',pan.x.toFixed(1)+'px');
-      grid.style.setProperty('--ty',pan.y.toFixed(1)+'px');
-      side.style.setProperty('--px',px.toFixed(3));
-      side.style.setProperty('--py',py.toFixed(3));
-    }
-    frame = busy && split.isConnected ? requestAnimationFrame(tick) : 0;
-  };
-  const wake = (ms=0) => { until=Math.max(until,performance.now()+ms); frame ||= requestAnimationFrame(tick); };
-  const choose = (side,event) => {
-    Object.assign(state.get(side),{dx:0,dy:0,lx:event?.clientX ?? null,ly:event?.clientY ?? null});
-    open(side.dataset.half); wake(800);
-  };
-  for (const side of sides) {
-    const pan = state.get(side), opened = () => side.dataset.half === openHalf;
-    side.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse') choose(side,event)});
-    side.addEventListener('focusin',()=>{if(!opened()) choose(side)});
-    side.addEventListener('pointerdown',event=>{
-      opening = false;
-      if (event.pointerType==='mouse') return;
-      if (!opened()) { opening = true; choose(side,event); }
-      else { pan.lx=event.clientX; pan.ly=event.clientY; }
+      if (snap) { p.ox = gx; p.oy = gy; } else { p.ox += (gx - p.ox) * .1; p.oy += (gy - p.oy) * .1; }
+      busy ||= Math.abs(gx - p.ox) + Math.abs(gy - p.oy) > .2;
+      g.style.setProperty('--tx', p.ox.toFixed(1) + 'px');
+      g.style.setProperty('--ty', p.oy.toFixed(1) + 'px');
+      s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3));
     });
-    side.addEventListener('pointermove',event=>{
-      if (!opened() || event.pointerType!=='mouse' && !event.buttons) return;
-      if (pan.lx!==null) { pan.dx+=event.clientX-pan.lx; pan.dy+=event.clientY-pan.ly; }
-      pan.lx=event.clientX; pan.ly=event.clientY; wake();
+    raf = busy ? requestAnimationFrame(tick) : 0;
+  };
+  const kick = (ms = 0) => { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(tick); };
+  sides.forEach(s => {
+    s.addEventListener('pointerenter', e => { snap = false; if (e.pointerType === 'mouse') { set(s.dataset.k); start(s, e); kick(800); } });
+    s.addEventListener('focusin', () => { if (active !== s.dataset.k) { set(s.dataset.k); start(s); } kick(800); });
+    s.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') return;
+      if (active !== s.dataset.k) { set(s.dataset.k); start(s, e); kick(800); return; }
+      const p = st.get(s); p.lx = e.clientX; p.ly = e.clientY;
     });
-  }
-  // The tap that opens a half must not also press a button that appears under the finger.
-  split.addEventListener('click',event=>{
-    if (opening && event.detail) { event.preventDefault(); event.stopPropagation(); }
-    opening = false;
-  },true);
-  split.addEventListener('pointermove',event=>{
-    if (event.pointerType!=='mouse') return;
-    const box=split.getBoundingClientRect();
-    aimX=(event.clientX-box.left)/box.width*2-1; aimY=(event.clientY-box.top)/box.height*2-1; wake();
+    s.addEventListener('pointermove', e => {
+      if (s.dataset.k !== active) return;
+      if (e.pointerType !== 'mouse' && !e.buttons) return;
+      aim(s, e); kick();
+    });
+    // a tap on a closed half only opens it; its buttons work once it is open
+    s.addEventListener('click', e => { if (!s.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); } }, true);
   });
-  split.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse'){open('');aimX=aimY=0;wake(800)}});
-  open(openHalf);
+  split.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const r = split.getBoundingClientRect();
+    tpx = (e.clientX - r.left) / r.width * 2 - 1; tpy = (e.clientY - r.top) / r.height * 2 - 1; kick();
+  });
+  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { set(''); tpx = tpy = 0; kick(800); } });
+  set('');
+  // start already framed on the lead portraits, without a visible glide
+  const settle = () => { snap = true; tick(performance.now()); snap = false; };
+  requestAnimationFrame(settle);
+  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => { if (!active) settle(); }, {once:true})));
 }
 function setup() {
   size = sizes().at(-1);
@@ -524,7 +536,6 @@ document.querySelector('#language').onchange = event => {
 updateHeader();
 window.gameBack=()=>{if(dialog.open){dialog.close();return true}if(ranking.open){ranking.close();return true}if(scene!=='lobby'){lobby();return true}return false};
 selectPack(read('big-championship:pack'));
-lobby();
 
 
 
