@@ -3555,6 +3555,15 @@ Object.assign(FILMS, {
     "url": "https://www.kinopoisk.ru/film/1191565/",
     "imdbId": "tt8954732"
   },
+  "6058": {
+    "id": "6058",
+    "en": "An Unfinished Life",
+    "ru": "Незаконченная жизнь",
+    "kp": 7.2,
+    "im": 7.0,
+    "url": "https://www.kinopoisk.ru/film/6058/",
+    "imdbId": "tt0350261"
+  },
   "1200603": {
     "id": "1200603",
     "en": "Hustlers",
@@ -3819,7 +3828,7 @@ Object.assign(FILMS, {
   "4365427": {
     "id": "4365427",
     "en": "Wednesday",
-    "ru": "Уэнздей",
+    "ru": "Уэнсдэй",
     "kp": 7.9,
     "im": 8,
     "url": "https://www.kinopoisk.ru/film/4365427/",
@@ -4366,7 +4375,7 @@ Object.assign(WORKS, {
     "597687"
   ],
   "jennifer-lopez": [
-    "1200603",
+    "6058",
     "4840",
     "2835",
     "22361",
