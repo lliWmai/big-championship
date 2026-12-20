@@ -239,10 +239,10 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
   .split .s-actresses .acts {justify-content:flex-end}
   .split .start {min-height:38px;padding:8px 14px}
 }
-/* The menu fills the screen; the header floats over it on a blurred strip. */
-.in-lobby header {position:fixed;left:0;right:0}
-.in-lobby main {max-width:none;padding:0}
-.in-lobby .split,.in-lobby .split.split {height:100vh;height:100dvh;min-height:320px;max-height:none}
+/* The menu fills the screen below the header, without a frame. */
+.in-lobby {display:flex;flex-direction:column;height:100vh;height:100dvh}
+.in-lobby main {flex:1;min-height:0;width:100%;max-width:none;padding:0}
+.in-lobby .split,.in-lobby .split.split {height:100%;min-height:300px;max-height:none}
 /* The duel splits the screen without card frames. */
 .in-duel main {padding:0;gap:0}
 .in-duel .match-info {padding:0 12px;min-height:0;align-items:center}
