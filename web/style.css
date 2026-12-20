@@ -183,23 +183,18 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 .championships{display:flex;gap:.4rem;justify-content:center;margin:.6rem auto 1rem}.championships button{font:inherit;font-weight:700;padding:.45rem 1.2rem;border:1px solid #70675d;border-radius:2rem;background:#1b1c20;color:#ddd;cursor:pointer}.championships button[aria-pressed=true]{background:#e5c39a;color:#211c18}
 
 /* Split main menu: Best Actor | Best Actress */
-.split {--px:0;--py:0;position:relative;display:flex;height:clamp(420px,72vh,620px);overflow:hidden;background:#100f14}
-.split .side {position:relative;flex:1 1 0;overflow:hidden;transition:flex-grow .75s cubic-bezier(.2,.7,.2,1);outline:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.split .side.on {flex-grow:1.7}
-@media(hover:hover) and (pointer:fine){.split .side.on {cursor:grab}.split .side.dragging {cursor:grabbing}}
-@media(orientation:landscape){.split .side.on {touch-action:none}}
+.split {position:relative;display:flex;height:clamp(420px,72vh,620px);overflow:hidden;background:#100f14}
+.split .side {--px:0;--py:0;position:relative;flex:1 1 0;overflow:hidden;transition:flex-grow .75s cubic-bezier(.2,.7,.2,1);outline:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.split .side.on {flex-grow:1.7;touch-action:none}
 .split .side.off {flex-grow:.55}
 .split .layer {position:absolute;inset:-6%;transition:filter .6s,opacity .6s}
-.split .grid {width:80cqw;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.06);transition:transform .7s cubic-bezier(.2,.7,.2,1),filter .6s;will-change:transform}
-.split.snap .grid,.split .side.dragging .grid {transition:filter .6s}
+.split .grid {width:80cqw;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.06)}
 .split .side.on .grid {transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.2)}
-.split.big .side.on .grid {transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.5)}
 .split {container-type:size}
 .split .grid img {width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) contrast(1.08) brightness(.55);pointer-events:none}
 .split .s-actors .grid {--shift:-14px;right:auto;left:-3cqw}
 .split .s-actresses .grid {--shift:14px;left:auto;right:-3cqw}
-.split .side.off .grid {filter:brightness(.6)}
-@media(hover:hover) and (pointer:fine){.split .side.off .grid {filter:blur(2px) brightness(.55)}}
+.split .side.off .grid {filter:blur(2px) brightness(.55)}
 .split .s-actresses.off .grid {--shift:40px}
 .split .s-actors.off .grid {--shift:-40px}
 .split .tint {transform:translate3d(calc(var(--px)*-10px),calc(var(--py)*-6px),0);transition:transform .5s cubic-bezier(.2,.7,.2,1),opacity .6s}
@@ -250,6 +245,9 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
 .in-lobby .split,.in-lobby .split.split {height:100vh;height:100dvh;min-height:320px;max-height:none}
 /* The duel splits the screen without card frames. */
 .in-duel main {padding:0;gap:0}
-.in-duel .match-info {padding:4px 14px}
+.in-duel .match-info {padding:0 12px;min-height:0;align-items:center}
+.in-duel .stage {font-size:clamp(11px,1.6vw,15px)}
+.in-duel .pair-count {font-size:clamp(17px,2.4vw,24px)}
+.in-duel .hint-toggle {min-height:26px;padding:2px 4px;font-size:clamp(11px,1.5vw,13px)}
 .in-duel .duel {gap:2px;background:linear-gradient(90deg,#e7c79000,#e7c79066 30%,#b3a2ee66 70%,#b3a2ee00)}
 .in-duel .duel-card {border:0;border-radius:0}
