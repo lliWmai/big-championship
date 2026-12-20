@@ -188,7 +188,131 @@ function lobby() {
 }
 // Split main menu: the hovered (or tapped) half widens; moving the pointer pans its portraits.
 let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
+const menuDrag = {}; // where each half's picture was dragged on a computer; kept for this launch only
+// Computers get the early menu with a draggable picture; touch screens keep the 0.4.2 menu.
 function splitMenu(split) {
+  return matchMedia('(hover: hover) and (pointer: fine)').matches ? splitMenuDrag(split) : splitMenuTouch(split);
+}
+function splitMenuDrag(split) {
+  const sides = [...split.querySelectorAll('.side')];
+  const REST = 1.06, MX = 28, MY = 20;
+  const hover = matchMedia('(hover: hover) and (pointer: fine)');
+  const sideways = matchMedia('(orientation: landscape)');
+  const canDrag = () => true;
+  // the opened half zooms like the early menu; the picture can be dragged up to its own edges
+  const open = () => 1.12;
+  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, opening = false, drag = null, swallow = false, timer = 0;
+  const clamp = (n, a, b) => Math.min(Math.max(n, a), b);
+  const shiftOf = (s, i) => {
+    if (matchMedia('(max-width:700px) and (min-height:521px)').matches) return 0;
+    return (s.classList.contains('off') ? 40 : 14) * (i === 0 ? -1 : 1);
+  };
+  // the range a picture may move while still covering its half (layout is read once, not every frame)
+  const range = (s, i, sc) => {
+    const g = s.querySelector('.grid'), W = g.offsetWidth, H = g.offsetHeight;
+    const Wc = Math.max(W, g.scrollWidth), Hc = Math.max(H, g.scrollHeight);
+    const left = g.offsetLeft + W * (1 - sc) / 2 + shiftOf(s, i), top = g.offsetTop + H * (1 - sc) / 2;
+    const mx = Math.min(MX, (Wc * sc - s.clientWidth) / 2), my = Math.min(MY, (Hc * sc - s.clientHeight) / 2);
+    return {
+      x0: Math.min(s.clientWidth + mx - (left + Wc * sc), 0), x1: Math.max(-mx - left, 0),
+      y0: Math.min(s.clientHeight + my - (top + Hc * sc), 0), y1: Math.max(-my - top, 0),
+      left, top, sc
+    };
+  };
+  const put = (s, x, y) => { const g = s.querySelector('.grid'); g.style.setProperty('--tx', x.toFixed(1) + 'px'); g.style.setProperty('--ty', y.toFixed(1) + 'px'); };
+  // closed halves frame their lead portrait (Garfield / Hathaway); the open half keeps its dragged spot
+  const lead = (s, i, sc) => {
+    const r = range(s, i, sc), f = s.querySelector('.grid').children[i === 0 ? 1 : 0];
+    if (!f) return {x:0, y:0};
+    const cx = r.left + (f.offsetLeft + f.offsetWidth / 2) * sc, cy = r.top + (f.offsetTop + f.offsetHeight * .45) * sc;
+    return {x:clamp(s.clientWidth / 2 - cx, r.x0, r.x1), y:clamp(s.clientHeight / 2 - cy, r.y0, r.y1)};
+  };
+  const frame = snap => {
+    split.classList.toggle('snap', !!snap);
+    split.classList.add('drag');
+    sides.forEach((s, i) => {
+      const k = s.dataset.k;
+      if (k === active && canDrag()) {
+        // first opening lands on the lead portrait; after that the picture stays where it was dragged
+        const r = range(s, i, open()), d = menuDrag[k] || lead(s, i, open());
+        d.x = clamp(d.x, r.x0, r.x1); d.y = clamp(d.y, r.y0, r.y1); menuDrag[k] = d;
+        put(s, d.x, d.y);
+      } else if (k === active) put(s, 0, 0);
+      else { const d = lead(s, i, REST); put(s, d.x, d.y); }
+    });
+    if (snap) requestAnimationFrame(() => requestAnimationFrame(() => split.classList.remove('snap')));
+  };
+  const set = k => {
+    if (k === active) return;
+    active = menuOpen = k;
+    sides.forEach(s => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
+    const i = sides.findIndex(s => s.dataset.k === k);
+    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
+    // measure once the halves have finished resizing
+    clearTimeout(timer); timer = setTimeout(() => frame(false), 780);
+  };
+  const tick = () => {
+    px += (tpx - px) * .12; py += (tpy - py) * .12;
+    sides.forEach(s => { s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3)); });
+    raf = split.isConnected && Math.abs(tpx - px) + Math.abs(tpy - py) > .002 ? requestAnimationFrame(tick) : 0;
+  };
+  const aim = (x, y) => { tpx = x; tpy = y; if (!raf) raf = requestAnimationFrame(tick); };
+  sides.forEach((s, i) => {
+    s.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !drag) set(s.dataset.k); });
+    s.addEventListener('focusin', () => set(s.dataset.k));
+    s.addEventListener('pointerdown', e => {
+      opening = swallow = false;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // the tap that opens a closed half only opens it
+      if (active !== s.dataset.k) { if (e.pointerType !== 'mouse') { opening = true; set(s.dataset.k); } return; }
+      if (!canDrag()) return;
+      const d = menuDrag[s.dataset.k] || (menuDrag[s.dataset.k] = lead(s, i, open()));
+      drag = {s, i, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false, r:null};
+    });
+    s.addEventListener('pointermove', e => {
+      if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 8) return;
+        drag.moved = true; drag.r = range(s, i, open()); s.classList.add('dragging');
+        try { s.setPointerCapture(e.pointerId); } catch {}
+      }
+      const d = menuDrag[s.dataset.k], r = drag.r;
+      d.x = clamp(drag.dx + dx, r.x0, r.x1); d.y = clamp(drag.dy + dy, r.y0, r.y1);
+      put(s, d.x, d.y);
+    });
+    const end = e => {
+      if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
+      // a drag that ends on a button must not press it
+      if (drag.moved) swallow = true;
+      s.classList.remove('dragging'); drag = null;
+    };
+    s.addEventListener('pointerup', end);
+    s.addEventListener('pointercancel', end);
+    s.addEventListener('click', e => {
+      if (opening || swallow || !s.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); }
+      opening = swallow = false;
+    }, true);
+  });
+  split.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || drag) return;
+    const r = split.getBoundingClientRect();
+    aim((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
+  });
+  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { set(''); aim(0, 0); } });
+  active = '__';
+  set('');
+  clearTimeout(timer);
+  requestAnimationFrame(() => frame(true));
+  // re-frame without a glide when the window or phone orientation changes
+  let lastW = split.clientWidth, lastH = split.clientHeight;
+  new ResizeObserver(() => {
+    if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
+    lastW = split.clientWidth; lastH = split.clientHeight; frame(true);
+  }).observe(split);
+  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => frame(true), {once:true})));
+}
+function splitMenuTouch(split) {
   const sides = [...split.querySelectorAll('.side')];
   const SC = 1.2, GAIN = 1, narrow = matchMedia('(max-width:700px) and (min-height:521px)');
   let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true, opening = false;
