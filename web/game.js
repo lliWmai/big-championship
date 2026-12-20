@@ -12,8 +12,33 @@ let pack, actors, run, scene, size, lockUntil = 0;
 let lastResult;
 const key = () => 'big-championship:run:' + pack.id;
 const languageKey = 'big-championship:language';
-let language = read(languageKey) || (navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
-const t = (en, ru) => language === 'ru' ? ru : en;
+const LANGUAGES = {en:'English', ru:'Русский', fr:'Français'};
+const browserLanguage = navigator.language.toLowerCase().slice(0, 2);
+let language = read(languageKey) || (browserLanguage in LANGUAGES ? browserLanguage : 'en');
+if (!(language in LANGUAGES)) language = 'en';
+// French strings are looked up by their English text; a call can pass its own when it depends on gender.
+const FR = {
+  'ACTORS':'ACTEURS', 'ACTRESSES':'ACTRICES', 'Actor rankings':'Classements des acteurs', 'Actress rankings':'Classements des actrices',
+  'BIG CHAMPIONSHIP home':'BIG CHAMPIONSHIP — accueil', 'Best Actor Winner':'Vainqueur du championnat', 'Best Actress Winner':'Gagnante du championnat',
+  'Best<br>actor':'Meilleur<br>acteur', 'Best<br>actress':'Meilleure<br>actrice', 'BEST ACTOR':'MEILLEUR ACTEUR', 'BEST ACTRESS':'MEILLEURE ACTRICE',
+  'Bracket progress':'Progression du tournoi', 'Championships':'Championnats',
+  'Choose a bracket size. In each pair, choose who you want to advance to the next round. Tap their name to see some of their best-known work. The final pick wins your championship.':
+    'Choisis la taille du tableau. Dans chaque duel, choisis qui passe au tour suivant. Touche un nom pour voir ses films les plus connus. Le dernier choix remporte ton championnat.',
+  'Choose the stronger performance. Tough choice? Whose films would you watch again?':'Choisis la meilleure interprétation. Choix difficile ? De qui reverrais-tu les films ?',
+  'Choose':'Choisir', 'Close':'Fermer', 'Could not load the ranking. Tap Worldwide to retry.':'Impossible de charger le classement. Touche « Mondial » pour réessayer.',
+  'Enter championship':'Commencer le tournoi', 'Final':'Finale', 'Finish a tournament to see your results.':'Termine un tournoi pour voir tes résultats.',
+  'How to play':'Comment jouer', 'KNOWN FOR':'FILMS CONNUS', 'Known for':'Films connus', 'Language':'Langue', 'Last tournament':'Dernier tournoi',
+  'Loading worldwide results…':'Chargement du classement mondial…', 'Match':'Duel', 'My overall':'Mon classement',
+  'No completed tournaments yet.':'Aucun tournoi terminé pour l’instant.', 'One point for each duel won.':'Un point par duel gagné.',
+  'Play again':'Rejouer', 'Quarterfinals':'Quarts de finale', 'Random opponents':'Adversaires au hasard', 'Resume bracket':'Reprendre le tournoi',
+  'Round':'Tour', 'Selecting participants…':'Sélection des participants…', 'Semifinals':'Demi-finales', 'Set up your bracket':'Préparer le tournoi',
+  'Showing the last update. Tap Worldwide to refresh.':'Dernière mise à jour affichée. Touche « Mondial » pour actualiser.',
+  'Start a new bracket':'Nouveau tournoi', 'Start championship':'Lancer le tournoi', 'Starting field':'Nombre de participants',
+  'Top performers from the worldwide ranking':'Les meilleurs du classement mondial', 'Top performers from your overall ranking':'Les meilleurs de ton classement',
+  'View champion':'Voir le vainqueur', 'Worldwide':'Mondial', 'Your bracket saves after every choice.':'Ton tournoi est sauvegardé après chaque choix.',
+  'actors':'acteurs', 'point':'point', 'points':'points'
+};
+const t = (en, ru, fr) => language === 'ru' ? ru : language === 'fr' ? (fr ?? FR[en] ?? en) : en;
 const actorName = a => t(a.name, a.ru || a.name);
 const female = () => pack.id === 'best-actress-v1';
 const title = p => t(p.title, p.id === 'best-actress-v1' ? 'ЛУЧШАЯ АКТРИСА' : 'ЛУЧШИЙ АКТЁР');
@@ -26,8 +51,11 @@ function quantity(n, one, few, many) {
 const actorCount = n => n+' '+t('actors', quantity(n,'актёр','актёра','актёров'));
 function updateHeader() {
   document.documentElement.lang = language;
-  document.querySelector('#language').value = language;
-  document.querySelector('#language').setAttribute('aria-label',t('Language','Язык'));
+  const picker = document.querySelector('#language');
+  picker.textContent = language.toUpperCase();
+  picker.setAttribute('aria-label',t('Language','Язык')+': '+LANGUAGES[language]);
+  document.querySelector('.lang-menu').innerHTML = Object.entries(LANGUAGES).map(([code,name]) =>
+    `<li role="option" aria-selected="${code===language}"><button type="button" data-lang="${code}" lang="${code}"><b>${code.toUpperCase()}</b>${name}</button></li>`).join('');
   document.querySelector('#rules').textContent = t('How to play','Как играть');
   document.querySelector('#home').setAttribute('aria-label',t('BIG CHAMPIONSHIP home','BIG CHAMPIONSHIP — на главную'));
   dialog.querySelector('.close').setAttribute('aria-label',t('Close','Закрыть'));
@@ -161,14 +189,25 @@ function lobby() {
 let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
 function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
-  const SC = 1.2, GAIN = 1.6;
+  const SC = 1.2, GAIN = 1, narrow = matchMedia('(max-width:700px) and (min-height:521px)');
   let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true, opening = false;
   const st = new Map(sides.map(s => [s, {dx:0, dy:0, lx:null, ly:null, ox:0, oy:0}]));
+  // Layout is read only here, not on every animation frame: per-frame reads stuttered on phones.
+  const geo = new Map();
+  const measure = () => sides.forEach((s, i) => {
+    const g = s.querySelector('.grid'), f = g.children[i === 0 ? 1 : 0];
+    geo.set(s, {cw:s.clientWidth, ch:s.clientHeight, Wb:g.offsetWidth, Hb:g.offsetHeight,
+      W:Math.max(g.offsetWidth, g.scrollWidth), H:Math.max(g.offsetHeight, g.scrollHeight), gl:g.offsetLeft, gt:g.offsetTop,
+      fx:f ? f.offsetLeft + f.offsetWidth / 2 : 0, fy:f ? f.offsetTop + f.offsetHeight * .45 : 0, lead:!!f});
+  });
+  let measureTimers = [];
+  const remeasure = () => { measureTimers.forEach(clearTimeout); measureTimers = [300, 800].map(ms => setTimeout(() => { measure(); kick(); }, ms)); };
   const set = k => {
     active = menuOpen = k;
     sides.forEach((s,i) => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
     const i = sides.findIndex(s => s.dataset.k === k);
     split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
+    remeasure();
   };
   const start = (s, e) => { const p = st.get(s); p.dx = p.dy = 0; p.lx = e ? e.clientX : null; p.ly = e ? e.clientY : null; };
   const aim = (s, e) => {
@@ -181,26 +220,25 @@ function splitMenu(split) {
     px += (tpx - px) * .12; py += (tpy - py) * .12;
     let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .001 || time < until;
     sides.forEach((s, i) => {
-      const g = s.querySelector('.grid'), p = st.get(s);
+      const g = s.querySelector('.grid'), p = st.get(s), m = geo.get(s);
       let gx = 0, gy = 0;
       const c = (n, a, b) => Math.min(Math.max(n, a), b);
-      if (s.dataset.k !== active) {
+      if (!m) {}
+      else if (s.dataset.k !== active) {
         // at rest, centre the half on its lead portrait (Garfield / Hathaway)
-        const f = g.children[i === 0 ? 1 : 0];
-        if (f) {
-          const sc = 1.06, Wb = g.offsetWidth, Hb = g.offsetHeight, W = Math.max(Wb, g.scrollWidth), H = Math.max(Hb, g.scrollHeight);
-          const vl = g.offsetLeft + Wb * (1 - sc) / 2, vt = g.offsetTop + Hb * (1 - sc) / 2;
-          const bx = px * -26 + (s.classList.contains('off') ? (i === 0 ? -40 : 40) : (i === 0 ? -14 : 14)), by = py * -18;
-          const cx = vl + (f.offsetLeft + f.offsetWidth / 2) * sc + bx, cy = vt + (f.offsetTop + f.offsetHeight * .45) * sc + by;
-          gx = c(s.clientWidth / 2 - cx, Math.min(s.clientWidth - (vl + W * sc) - bx, 0), Math.max(-vl - bx, 0));
-          gy = c(s.clientHeight / 2 - cy, Math.min(s.clientHeight - (vt + H * sc) - by, 0), Math.max(-vt - by, 0));
+        if (m.lead) {
+          const sc = 1.06, vl = m.gl + m.Wb * (1 - sc) / 2, vt = m.gt + m.Hb * (1 - sc) / 2;
+          const shift = s.classList.contains('off') ? (narrow.matches ? 0 : i === 0 ? -40 : 40) : (i === 0 ? -14 : 14);
+          const bx = px * -26 + shift, by = py * -18;
+          const cx = vl + m.fx * sc + bx, cy = vt + m.fy * sc + by;
+          gx = c(m.cw / 2 - cx, Math.min(m.cw - (vl + m.W * sc) - bx, 0), Math.max(-vl - bx, 0));
+          gy = c(m.ch / 2 - cy, Math.min(m.ch - (vt + m.H * sc) - by, 0), Math.max(-vt - by, 0));
         }
       } else {
-        const Wb = g.offsetWidth, Hb = g.offsetHeight, W = Math.max(Wb, g.scrollWidth), H = Math.max(Hb, g.scrollHeight);
-        const vl = g.offsetLeft + Wb * (1 - SC) / 2, vt = g.offsetTop + Hb * (1 - SC) / 2;
+        const vl = m.gl + m.Wb * (1 - SC) / 2, vt = m.gt + m.Hb * (1 - SC) / 2;
         const bx = px * -26 + (i === 0 ? -14 : 14), by = py * -18;
-        gx = c(-p.dx * GAIN, Math.min(s.clientWidth - (vl + W * SC) - bx, 0), Math.max(-vl - bx, 0));
-        gy = c(-p.dy * GAIN, Math.min(s.clientHeight - (vt + H * SC) - by, 0), Math.max(-vt - by, 0));
+        gx = c(-p.dx * GAIN, Math.min(m.cw - (vl + m.W * SC) - bx, 0), Math.max(-vl - bx, 0));
+        gy = c(-p.dy * GAIN, Math.min(m.ch - (vt + m.H * SC) - by, 0), Math.max(-vt - by, 0));
         p.dx = -gx / GAIN; p.dy = -gy / GAIN;
       }
       if (snap) { p.ox = gx; p.oy = gy; } else { p.ox += (gx - p.ox) * .1; p.oy += (gy - p.oy) * .1; }
@@ -238,7 +276,7 @@ function splitMenu(split) {
   split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { set(''); tpx = tpy = 0; kick(800); } });
   set(matchMedia('(hover: hover)').matches ? '' : menuOpen);
   // start already framed on the lead portraits, without a visible glide
-  const settle = () => { snap = true; tick(performance.now()); snap = false; };
+  const settle = () => { measure(); snap = true; tick(performance.now()); snap = false; };
   requestAnimationFrame(settle);
   // re-frame without a glide when the window or phone orientation changes
   let lastW = split.clientWidth, lastH = split.clientHeight;
@@ -335,7 +373,7 @@ function showGame() {
   for (const src of upcoming) { const image=new Image(); image.src=src; }
   show(`<div class="match-info"><h2 class="stage">${stage}</h2>
     <strong class="pair-count" aria-label="${pairLabel}">${pairNumber}<small>/${pairCount}</small></strong>
-    <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего')} ⓘ</button>
+    <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего',female() ? 'Choisis la meilleure' : 'Choisis le meilleur')} ⓘ</button>
     <div id="choice-tip" hidden><p>${t('Choose the stronger performance. Tough choice? Whose films would you watch again?',
     'Выбери того, у кого лучшее актёрское мастерство. Тяжёлый выбор? Чьи фильмы хочется пересмотреть?')}</p></div></div></div>
     <progress aria-label="${t('Bracket progress','Ход турнира')}" value="${matches.length}" max="${run.seed.length-1}"></progress>
@@ -498,7 +536,7 @@ function showWorks(id) {
     const name = esc(t(film.en,film.ru));
     const badge = (label, rating, style, url) => rating ?
       `<a class="rating" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${name} · ${label} ${Number(rating).toFixed(1)}"><b class="${style}">${label}</b> ${Number(rating).toFixed(1)}</a>` : '';
-    return `<li><img src="posters/${film.id}.jpg" alt="" width="84" height="126">
+    return `<li><img src="${language === 'ru' ? 'posters' : 'posters-en'}/${film.id}.jpg" onerror="this.onerror=null;this.src='posters/${film.id}.jpg'" alt="" width="84" height="126">
       <div><h3>${name}</h3><div class="ratings">${badge(t('KP','КП'),film.kp,'kp',film.url)}${badge('IMDb',film.im,'imdb','https://www.imdb.com/title/'+film.imdbId+'/')}</div></div></li>`;
   }).join('');
   modal(`<div class="filmography"><h2>${esc(actorName(actor))}</h2><p class="films-label">${t('KNOWN FOR','ИЗВЕСТНЫЕ РАБОТЫ')}</p>
@@ -557,12 +595,23 @@ document.querySelector('#rules').onclick = () => modal(`<h2>${t('How to play','�
   <p>${t('Choose a bracket size. In each pair, choose who you want to advance to the next round. Tap their name to see some of their best-known work. The final pick wins your championship.',
   'Выбери размер турнира. В каждой паре реши, кто пройдёт в следующий раунд. Нажми на имя, чтобы увидеть его известные работы. В финале твой выбор определит победителя.')}</p>
   <p>${t('Your bracket saves after every choice.','Турнир сохраняется после каждого выбора.')}</p>`);
-document.querySelector('#language').onchange = event => {
-  language = event.target.value;
+// Language picker styled like the rest of the game (a native select can't be).
+const languageButton = document.querySelector('#language'), languageMenu = document.querySelector('.lang-menu');
+const languageOpen = open => { languageMenu.hidden = !open; languageButton.setAttribute('aria-expanded', open); };
+languageButton.onclick = event => { event.stopPropagation(); languageOpen(languageMenu.hidden); };
+languageMenu.onclick = event => {
+  const choice = event.target.closest('[data-lang]');
+  if (!choice) return;
+  event.stopPropagation();
+  languageOpen(false);
+  if (choice.dataset.lang === language) return;
+  language = choice.dataset.lang;
   save(languageKey,language);
   updateHeader();
   if (scene === 'lobby') lobby(); else showGame();
 };
+document.addEventListener('click', event => { if (!languageMenu.hidden && !event.target.closest('.lang')) languageOpen(false); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !languageMenu.hidden) { languageOpen(false); languageButton.focus(); } });
 updateHeader();
 window.gameBack=()=>{if(dialog.open){dialog.close();return true}if(ranking.open){ranking.close();return true}if(scene!=='lobby'){lobby();return true}return false};
 selectPack(read('big-championship:pack'));
