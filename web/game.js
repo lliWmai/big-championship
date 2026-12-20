@@ -252,6 +252,7 @@ function splitMenu(split) {
         at = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.dx, at0.y - ey + p.dy);
         p.dx = at.x - at0.x; p.dy = at.y - at0.y;
       }
+      p.ux = at.x - ex - d.x; p.uy = at.y - ey - d.y; // where the picture really stands, for the next switch
       g.style.setProperty('--tx', at.x.toFixed(1) + 'px');
       g.style.setProperty('--ty', at.y.toFixed(1) + 'px');
       g.style.setProperty('--sc', sc.toFixed(4));
@@ -267,7 +268,7 @@ function splitMenu(split) {
       const p = st.get(s), t = p.to - p.from ? Math.min(Math.max((size(s) - p.from) / (p.to - p.from), 0), 1) : 1;
       // start from wherever the last animation got to, so a quick switch back doesn't jump
       p.sc0 = p.sc0 + (p.sc - p.sc0) * t; p.sh0 = p.sh0 + (p.sh - p.sh0) * t;
-      const o = offset(s, t); p.ox = o.x; p.oy = o.y; p.dx = p.dy = 0;
+      const o = p.ux === undefined ? offset(s, t) : {x:p.ux, y:p.uy}; p.ox = o.x; p.oy = o.y; p.dx = p.dy = 0;
       p.from = size(s); p.to = total * (!k ? .5 : s.dataset.k === k ? GROW : SHRINK);
       p.sc = s.dataset.k === k ? OPEN : REST; p.sh = shiftFor(s, i, k);
     });
