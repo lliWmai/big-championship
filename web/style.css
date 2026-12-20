@@ -195,16 +195,13 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 .split .side.on {flex-grow:1.7;touch-action:none}
 .split .side.off {flex-grow:.55}
 .split .layer {position:absolute;inset:-6%;transition:filter .6s,opacity .6s}
-.split .grid {width:80cqw;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.06);will-change:transform}
-.split .side.on .grid {transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.2)}
+.split .grid {width:80cqw;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;transform:translate3d(var(--tx,0px),var(--ty,0px),0) scale(var(--sc,1.06));will-change:transform}
 .split {container-type:size}
 .split .grid img {width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) contrast(1.08) brightness(.55);pointer-events:none}
-.split .s-actors .grid {--shift:-14px;right:auto;left:-3cqw}
-.split .s-actresses .grid {--shift:14px;left:auto;right:-3cqw}
+.split .s-actors .grid {right:auto;left:-3cqw}
+.split .s-actresses .grid {left:auto;right:-3cqw}
 .split .side.off .grid {filter:brightness(.6)}
 @media(hover:hover) and (pointer:fine){.split .side.off .grid {filter:blur(2px) brightness(.55)}}
-.split .s-actresses.off .grid {--shift:40px}
-.split .s-actors.off .grid {--shift:-40px}
 .split .tint {transform:translate3d(calc(var(--px)*-10px),calc(var(--py)*-6px),0);transition:transform .5s cubic-bezier(.2,.7,.2,1),opacity .6s}
 .split .side.on .tint {opacity:.8}
 .split .s-actors .tint {background:linear-gradient(90deg,#1b1610ee 0%,#1b161099 38%,#b38a3e22 100%),linear-gradient(0deg,#0d0b10cc,transparent 60%)}
@@ -227,14 +224,14 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
 .split .seam {position:absolute;top:0;bottom:0;width:2px;left:calc(var(--seam,50%) - 1px);background:linear-gradient(#e7c79000,#e7c790aa 30%,#b3a2eeaa 70%,#b3a2ee00);transition:left .75s cubic-bezier(.2,.7,.2,1);pointer-events:none;z-index:3;box-shadow:0 0 18px #e7c79055}
 @media(max-width:700px) and (min-height:521px){
   .split {flex-direction:column;height:calc(100dvh - 110px);min-height:460px;max-height:720px}
-  .split .grid {width:auto;left:-6%!important;right:-6%!important;height:78cqh}
+  /* a fixed-size picture: resizing it every frame while a half grows made phones stutter */
+  .split .grid {width:112cqw;left:-6cqw!important;right:auto!important;height:78cqh}
   .split .s-actors .grid {top:-3cqh;bottom:auto}
   .split .s-actresses .grid {bottom:-3cqh;top:auto}
   .split .s-actresses .copy {left:0;right:auto;text-align:left;transform-origin:left bottom}
   .split .s-actresses .acts {justify-items:start}
   .split .s-actresses .cast-count {justify-content:flex-start}
   .split .seam {left:0;right:0;width:auto;height:2px;top:calc(var(--seam,50%) - 1px);bottom:auto;transition:top .75s cubic-bezier(.2,.7,.2,1);background:linear-gradient(90deg,#e7c79000,#e7c790aa 30%,#b3a2eeaa 70%,#b3a2ee00)}
-  .split .s-actresses.off .grid,.split .s-actors.off .grid {--shift:0px}
   .split .copy {padding:20px 22px}
 }
 @media(prefers-reduced-motion:reduce){.split *{transition:none!important}}
@@ -268,9 +265,6 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
   .split .start {min-height:32px;padding:5px 12px;font-size:13px}
   .split .lobby-ranking {min-height:30px;font-size:13px}
 }
-/* Computer menu: the early look, with the opened half's picture draggable up to its edges. */
-.split.drag .grid {transition:transform .7s cubic-bezier(.2,.7,.2,1),filter .6s}
-.split.drag.snap .grid,.split.drag .side.dragging .grid {transition:filter .6s}
-.split.drag .side.on .grid {transform:translate3d(calc(var(--px)*-26px + var(--shift,0px) + var(--tx,0px)),calc(var(--py)*-18px + var(--ty,0px)),0) scale(1.12)}
+/* Computer menu: the opened half's picture can be grabbed and dragged up to its edges. */
 .split.drag .side.on {cursor:grab}
 .split.drag .side.dragging {cursor:grabbing}

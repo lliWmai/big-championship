@@ -186,77 +186,97 @@ function lobby() {
   show(`<section class="split" aria-label="${t('Championships','Чемпионаты')}">${sides.join('')}<div class="seam"></div></section>`);
   splitMenu(app.querySelector('.split'));
 }
-// Split main menu: the hovered (or tapped) half widens; moving the pointer pans its portraits.
+// Split main menu. The halves resize with CSS; every frame the pictures are placed from the
+// halves' current size, so the border, zoom and picture move as one and no gap can open.
+// Computers: the early look, and the opened half's picture can be dragged up to its edges.
+// Touch screens: a tap pins a half, and sliding a finger pans it.
 let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
 const menuDrag = {}; // where each half's picture was dragged on a computer; kept for this launch only
-// Computers get the early menu with a draggable picture; touch screens keep the 0.4.2 menu.
 function splitMenu(split) {
-  return matchMedia('(hover: hover) and (pointer: fine)').matches ? splitMenuDrag(split) : splitMenuTouch(split);
-}
-function splitMenuDrag(split) {
   const sides = [...split.querySelectorAll('.side')];
-  const REST = 1.06, MX = 28, MY = 20;
-  const hover = matchMedia('(hover: hover) and (pointer: fine)');
-  const sideways = matchMedia('(orientation: landscape)');
-  const canDrag = () => true;
-  // the opened half zooms like the early menu; the picture can be dragged up to its own edges
-  const open = () => 1.12;
-  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, opening = false, drag = null, swallow = false, timer = 0;
-  const clamp = (n, a, b) => Math.min(Math.max(n, a), b);
-  const shiftOf = (s, i) => {
-    if (matchMedia('(max-width:700px) and (min-height:521px)').matches) return 0;
-    return (s.classList.contains('off') ? 40 : 14) * (i === 0 ? -1 : 1);
+  const pc = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const narrow = matchMedia('(max-width:700px) and (min-height:521px)');
+  const OPEN = pc ? 1.12 : 1.2, REST = 1.06, GROW = 1.7/2.25, SHRINK = .55/2.25;
+  split.classList.toggle('drag', pc);
+  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, opening = false, drag = null, swallow = false;
+  const clamp = (n, a, b) => a > b ? (a + b) / 2 : Math.min(Math.max(n, a), b);
+  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, ox:0, oy:0, lx:null, ly:null}]));
+  // Grid geometry doesn't change while the halves resize (only where it hangs from), so read it rarely.
+  let geo = new Map();
+  // exact (fractional) sizes: whole-pixel ones leave a hairline gap at the edges
+  const box = el => el.getBoundingClientRect();
+  const measure = () => sides.forEach((s, i) => {
+    const g = s.querySelector('.grid'), f = g.children[i === 0 ? 1 : 0], keep = g.style.transform;
+    g.style.transform = 'none';
+    const r = box(s), b = box(g), fb = f ? box(f) : b;
+    geo.set(s, {w:r.width, h:r.height, Wb:b.width, Hb:b.height, W:b.width, H:b.height, gl:b.left - r.left, gt:b.top - r.top,
+      fx:fb.left - b.left + fb.width / 2, fy:fb.top - b.top + fb.height * .45});
+    g.style.transform = keep;
+  });
+  const size = s => narrow.matches ? box(s).height : box(s).width;
+  const shiftFor = (s, i, k) => narrow.matches ? 0 : (i === 0 ? -1 : 1) * (k && s.dataset.k !== k ? 40 : 14);
+  // place one half: base is the wanted offset; returns the offset actually used (never past the edges)
+  const place = (s, i, w, h, sc, extraX, extraY, baseX, baseY) => {
+    const m = geo.get(s);
+    const gl = m.gl + (i === 1 && !narrow.matches ? w - m.w : 0), gt = m.gt + (i === 1 && narrow.matches ? h - m.h : 0);
+    const vl = gl + m.Wb * (1 - sc) / 2, vt = gt + m.Hb * (1 - sc) / 2;
+    const x = clamp(baseX + extraX, w - (vl + m.W * sc), -vl), y = clamp(baseY + extraY, h - (vt + m.H * sc), -vt);
+    return {x, y, vl, vt};
   };
-  // the range a picture may move while still covering its half (layout is read once, not every frame)
-  const range = (s, i, sc) => {
-    const g = s.querySelector('.grid'), W = g.offsetWidth, H = g.offsetHeight;
-    const Wc = Math.max(W, g.scrollWidth), Hc = Math.max(H, g.scrollHeight);
-    const left = g.offsetLeft + W * (1 - sc) / 2 + shiftOf(s, i), top = g.offsetTop + H * (1 - sc) / 2;
-    const mx = Math.min(MX, (Wc * sc - s.clientWidth) / 2), my = Math.min(MY, (Hc * sc - s.clientHeight) / 2);
-    return {
-      x0: Math.min(s.clientWidth + mx - (left + Wc * sc), 0), x1: Math.max(-mx - left, 0),
-      y0: Math.min(s.clientHeight + my - (top + Hc * sc), 0), y1: Math.max(-my - top, 0),
-      left, top, sc
-    };
+  const lead = (s, i, w, h, sc, extraX, extraY) => {
+    const m = geo.get(s), p = place(s, i, w, h, sc, 0, 0, 0, 0);
+    return {x:w / 2 - (p.vl + m.fx * sc) - extraX, y:h / 2 - (p.vt + m.fy * sc) - extraY};
   };
-  const put = (s, x, y) => { const g = s.querySelector('.grid'); g.style.setProperty('--tx', x.toFixed(1) + 'px'); g.style.setProperty('--ty', y.toFixed(1) + 'px'); };
-  // closed halves frame their lead portrait (Garfield / Hathaway); the open half keeps its dragged spot
-  const lead = (s, i, sc) => {
-    const r = range(s, i, sc), f = s.querySelector('.grid').children[i === 0 ? 1 : 0];
-    if (!f) return {x:0, y:0};
-    const cx = r.left + (f.offsetLeft + f.offsetWidth / 2) * sc, cy = r.top + (f.offsetTop + f.offsetHeight * .45) * sc;
-    return {x:clamp(s.clientWidth / 2 - cx, r.x0, r.x1), y:clamp(s.clientHeight / 2 - cy, r.y0, r.y1)};
+  const offset = (s, t) => {
+    const p = st.get(s), k = s.dataset.k, md = pc && k === active ? menuDrag[k] || (menuDrag[k] = {x:0, y:0}) : null;
+    return {x:p.ox * (1 - t) + (md ? md.x * t : k === active ? p.dx : 0), y:p.oy * (1 - t) + (md ? md.y * t : k === active ? p.dy : 0)};
   };
-  const frame = snap => {
-    split.classList.toggle('snap', !!snap);
-    split.classList.add('drag');
+  const tick = now => {
+    if (!split.isConnected) { raf = 0; return; }
+    px += (tpx - px) * .12; py += (tpy - py) * .12;
+    let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .002 || now < until;
     sides.forEach((s, i) => {
-      const k = s.dataset.k;
-      if (k === active && canDrag()) {
-        // first opening lands on the lead portrait; after that the picture stays where it was dragged
-        const r = range(s, i, open()), d = menuDrag[k] || lead(s, i, open());
-        d.x = clamp(d.x, r.x0, r.x1); d.y = clamp(d.y, r.y0, r.y1); menuDrag[k] = d;
-        put(s, d.x, d.y);
-      } else if (k === active) put(s, 0, 0);
-      else { const d = lead(s, i, REST); put(s, d.x, d.y); }
+      const p = st.get(s), g = s.querySelector('.grid'), r = box(s), w = r.width, h = r.height;
+      if (!geo.has(s)) return;
+      // progress of this half's resize decides how far zoom and shift have moved
+      const span = p.to - p.from, t = span ? Math.min(Math.max((size(s) - p.from) / span, 0), 1) : 1;
+      const sc = p.sc0 + (p.sc - p.sc0) * t, shift = p.sh0 + (p.sh - p.sh0) * t;
+      const ex = px * -26 + shift, ey = py * -18, k = s.dataset.k;
+      // the picture follows the lead face; a drag or pan is kept as an offset from there
+      // (the offset the half had before the switch fades out with the same progress, so nothing jumps)
+      const d = lead(s, i, w, h, sc, ex, ey), o = offset(s, t);
+      let at = place(s, i, w, h, sc, ex, ey, d.x + o.x, d.y + o.y);
+      if (k === active && !pc) {
+        // a finger pan is counted from where the picture already stands, and a pan past the edge doesn't build up
+        const at0 = place(s, i, w, h, sc, ex, ey, d.x + o.x - p.dx, d.y + o.y - p.dy);
+        at = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.dx, at0.y - ey + p.dy);
+        p.dx = at.x - at0.x; p.dy = at.y - at0.y;
+      }
+      g.style.setProperty('--tx', at.x.toFixed(1) + 'px');
+      g.style.setProperty('--ty', at.y.toFixed(1) + 'px');
+      g.style.setProperty('--sc', sc.toFixed(4));
+      s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3));
     });
-    if (snap) requestAnimationFrame(() => requestAnimationFrame(() => split.classList.remove('snap')));
+    raf = busy ? requestAnimationFrame(tick) : 0;
   };
+  const kick = (ms = 0) => { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(tick); };
   const set = k => {
     if (k === active) return;
+    const total = narrow.matches ? split.clientHeight : split.clientWidth;
+    sides.forEach((s, i) => {
+      const p = st.get(s), t = p.to - p.from ? Math.min(Math.max((size(s) - p.from) / (p.to - p.from), 0), 1) : 1;
+      // start from wherever the last animation got to, so a quick switch back doesn't jump
+      p.sc0 = p.sc0 + (p.sc - p.sc0) * t; p.sh0 = p.sh0 + (p.sh - p.sh0) * t;
+      const o = offset(s, t); p.ox = o.x; p.oy = o.y; p.dx = p.dy = 0;
+      p.from = size(s); p.to = total * (!k ? .5 : s.dataset.k === k ? GROW : SHRINK);
+      p.sc = s.dataset.k === k ? OPEN : REST; p.sh = shiftFor(s, i, k);
+    });
     active = menuOpen = k;
     sides.forEach(s => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
     const i = sides.findIndex(s => s.dataset.k === k);
-    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
-    // measure once the halves have finished resizing
-    clearTimeout(timer); timer = setTimeout(() => frame(false), 780);
+    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? GROW * 100 : SHRINK * 100) + '%');
+    kick(900);
   };
-  const tick = () => {
-    px += (tpx - px) * .12; py += (tpy - py) * .12;
-    sides.forEach(s => { s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3)); });
-    raf = split.isConnected && Math.abs(tpx - px) + Math.abs(tpy - py) > .002 ? requestAnimationFrame(tick) : 0;
-  };
-  const aim = (x, y) => { tpx = x; tpy = y; if (!raf) raf = requestAnimationFrame(tick); };
   sides.forEach((s, i) => {
     s.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !drag) set(s.dataset.k); });
     s.addEventListener('focusin', () => set(s.dataset.k));
@@ -265,26 +285,33 @@ function splitMenuDrag(split) {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       // the tap that opens a closed half only opens it
       if (active !== s.dataset.k) { if (e.pointerType !== 'mouse') { opening = true; set(s.dataset.k); } return; }
-      if (!canDrag()) return;
-      const d = menuDrag[s.dataset.k] || (menuDrag[s.dataset.k] = lead(s, i, open()));
-      drag = {s, i, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false, r:null};
+      const p = st.get(s);
+      if (pc) { const d = menuDrag[s.dataset.k] || {x:0, y:0}; drag = {s, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false}; }
+      else { p.lx = e.clientX; p.ly = e.clientY; }
     });
     s.addEventListener('pointermove', e => {
+      const p = st.get(s);
+      if (!pc) {
+        if (s.dataset.k !== active || !e.buttons || p.lx === null) return;
+        p.dx += e.clientX - p.lx; p.dy += e.clientY - p.ly; p.lx = e.clientX; p.ly = e.clientY; kick();
+        return;
+      }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
       const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
       if (!drag.moved) {
         if (Math.hypot(dx, dy) < 8) return;
-        drag.moved = true; drag.r = range(s, i, open()); s.classList.add('dragging');
+        drag.moved = true; s.classList.add('dragging');
         try { s.setPointerCapture(e.pointerId); } catch {}
       }
-      const d = menuDrag[s.dataset.k], r = drag.r;
-      d.x = clamp(drag.dx + dx, r.x0, r.x1); d.y = clamp(drag.dy + dy, r.y0, r.y1);
-      put(s, d.x, d.y);
+      // keep the stored spot inside the edges so dragging back responds at once
+      const r = box(s), w = r.width, h = r.height, ex = px * -26 + p.sh, ey = py * -18, l = lead(s, i, w, h, p.sc, ex, ey);
+      const at = place(s, i, w, h, p.sc, ex, ey, l.x + drag.dx + dx, l.y + drag.dy + dy);
+      menuDrag[s.dataset.k] = {x:at.x - ex - l.x, y:at.y - ey - l.y}; kick();
     });
     const end = e => {
+      if (!pc) { st.get(s).lx = null; return; }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
-      // a drag that ends on a button must not press it
-      if (drag.moved) swallow = true;
+      if (drag.moved) swallow = true; // a drag that ends on a button must not press it
       s.classList.remove('dragging'); drag = null;
     };
     s.addEventListener('pointerup', end);
@@ -297,119 +324,24 @@ function splitMenuDrag(split) {
   split.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || drag) return;
     const r = split.getBoundingClientRect();
-    aim((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
-  });
-  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { set(''); aim(0, 0); } });
-  active = '__';
-  set('');
-  clearTimeout(timer);
-  requestAnimationFrame(() => frame(true));
-  // re-frame without a glide when the window or phone orientation changes
-  let lastW = split.clientWidth, lastH = split.clientHeight;
-  new ResizeObserver(() => {
-    if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
-    lastW = split.clientWidth; lastH = split.clientHeight; frame(true);
-  }).observe(split);
-  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => frame(true), {once:true})));
-}
-function splitMenuTouch(split) {
-  const sides = [...split.querySelectorAll('.side')];
-  const SC = 1.2, GAIN = 1, narrow = matchMedia('(max-width:700px) and (min-height:521px)');
-  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, snap = true, opening = false;
-  const st = new Map(sides.map(s => [s, {dx:0, dy:0, lx:null, ly:null, ox:0, oy:0}]));
-  // Layout is read only here, not on every animation frame: per-frame reads stuttered on phones.
-  const geo = new Map();
-  const measure = () => sides.forEach((s, i) => {
-    const g = s.querySelector('.grid'), f = g.children[i === 0 ? 1 : 0];
-    geo.set(s, {cw:s.clientWidth, ch:s.clientHeight, Wb:g.offsetWidth, Hb:g.offsetHeight,
-      W:Math.max(g.offsetWidth, g.scrollWidth), H:Math.max(g.offsetHeight, g.scrollHeight), gl:g.offsetLeft, gt:g.offsetTop,
-      fx:f ? f.offsetLeft + f.offsetWidth / 2 : 0, fy:f ? f.offsetTop + f.offsetHeight * .45 : 0, lead:!!f});
-  });
-  let measureTimers = [];
-  const remeasure = () => { measureTimers.forEach(clearTimeout); measureTimers = [300, 800].map(ms => setTimeout(() => { measure(); kick(); }, ms)); };
-  const set = k => {
-    active = menuOpen = k;
-    sides.forEach((s,i) => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
-    const i = sides.findIndex(s => s.dataset.k === k);
-    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
-    remeasure();
-  };
-  const start = (s, e) => { const p = st.get(s); p.dx = p.dy = 0; p.lx = e ? e.clientX : null; p.ly = e ? e.clientY : null; };
-  const aim = (s, e) => {
-    const p = st.get(s);
-    if (p.lx === null) { p.lx = e.clientX; p.ly = e.clientY; return; }
-    p.dx += e.clientX - p.lx; p.dy += e.clientY - p.ly; p.lx = e.clientX; p.ly = e.clientY;
-  };
-  const tick = time => {
-    if (!split.isConnected) { raf = 0; return; }
-    px += (tpx - px) * .12; py += (tpy - py) * .12;
-    let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .001 || time < until;
-    sides.forEach((s, i) => {
-      const g = s.querySelector('.grid'), p = st.get(s), m = geo.get(s);
-      let gx = 0, gy = 0;
-      const c = (n, a, b) => Math.min(Math.max(n, a), b);
-      if (!m) {}
-      else if (s.dataset.k !== active) {
-        // at rest, centre the half on its lead portrait (Garfield / Hathaway)
-        if (m.lead) {
-          const sc = 1.06, vl = m.gl + m.Wb * (1 - sc) / 2, vt = m.gt + m.Hb * (1 - sc) / 2;
-          const shift = s.classList.contains('off') ? (narrow.matches ? 0 : i === 0 ? -40 : 40) : (i === 0 ? -14 : 14);
-          const bx = px * -26 + shift, by = py * -18;
-          const cx = vl + m.fx * sc + bx, cy = vt + m.fy * sc + by;
-          gx = c(m.cw / 2 - cx, Math.min(m.cw - (vl + m.W * sc) - bx, 0), Math.max(-vl - bx, 0));
-          gy = c(m.ch / 2 - cy, Math.min(m.ch - (vt + m.H * sc) - by, 0), Math.max(-vt - by, 0));
-        }
-      } else {
-        const vl = m.gl + m.Wb * (1 - SC) / 2, vt = m.gt + m.Hb * (1 - SC) / 2;
-        const bx = px * -26 + (i === 0 ? -14 : 14), by = py * -18;
-        gx = c(-p.dx * GAIN, Math.min(m.cw - (vl + m.W * SC) - bx, 0), Math.max(-vl - bx, 0));
-        gy = c(-p.dy * GAIN, Math.min(m.ch - (vt + m.H * SC) - by, 0), Math.max(-vt - by, 0));
-        p.dx = -gx / GAIN; p.dy = -gy / GAIN;
-      }
-      if (snap) { p.ox = gx; p.oy = gy; } else { p.ox += (gx - p.ox) * .1; p.oy += (gy - p.oy) * .1; }
-      busy ||= Math.abs(gx - p.ox) + Math.abs(gy - p.oy) > .2;
-      g.style.setProperty('--tx', p.ox.toFixed(1) + 'px');
-      g.style.setProperty('--ty', p.oy.toFixed(1) + 'px');
-      s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3));
-    });
-    raf = busy ? requestAnimationFrame(tick) : 0;
-  };
-  const kick = (ms = 0) => { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(tick); };
-  sides.forEach(s => {
-    s.addEventListener('pointerenter', e => { snap = false; if (e.pointerType === 'mouse') { set(s.dataset.k); start(s, e); kick(800); } });
-    s.addEventListener('focusin', () => { if (active !== s.dataset.k) { set(s.dataset.k); start(s); } kick(800); });
-    s.addEventListener('pointerdown', e => {
-      opening = false;
-      if (e.pointerType === 'mouse') return;
-      if (active !== s.dataset.k) { opening = true; set(s.dataset.k); start(s, e); kick(800); return; }
-      const p = st.get(s); p.lx = e.clientX; p.ly = e.clientY;
-    });
-    s.addEventListener('pointermove', e => {
-      if (s.dataset.k !== active) return;
-      if (e.pointerType !== 'mouse' && !e.buttons) return;
-      aim(s, e); kick();
-    });
-    // a tap on a closed half only opens it; its buttons work once it is open
-    // (the half is already .on by click time, so remember that this tap opened it)
-    s.addEventListener('click', e => { if (opening || !s.classList.contains('on')) { e.stopPropagation(); e.preventDefault(); } opening = false; }, true);
-  });
-  split.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse') return;
-    const r = split.getBoundingClientRect();
     tpx = (e.clientX - r.left) / r.width * 2 - 1; tpy = (e.clientY - r.top) / r.height * 2 - 1; kick();
   });
-  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { set(''); tpx = tpy = 0; kick(800); } });
-  set(matchMedia('(hover: hover)').matches ? '' : menuOpen);
-  // start already framed on the lead portraits, without a visible glide
-  const settle = () => { measure(); snap = true; tick(performance.now()); snap = false; };
-  requestAnimationFrame(settle);
-  // re-frame without a glide when the window or phone orientation changes
+  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { set(''); tpx = tpy = 0; kick(900); } });
+  const refresh = () => { measure(); kick(); };
+  measure();
+  active = '__';
+  set(pc ? '' : menuOpen);
+  sides.forEach(s => { const p = st.get(s); p.sc0 = p.sc; p.sh0 = p.sh; p.from = p.to; }); // no animation on first paint
+  tick(performance.now());
   let lastW = split.clientWidth, lastH = split.clientHeight;
   new ResizeObserver(() => {
     if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
-    lastW = split.clientWidth; lastH = split.clientHeight; settle();
+    lastW = split.clientWidth; lastH = split.clientHeight;
+    const total = narrow.matches ? lastH : lastW;
+    sides.forEach(s => { const p = st.get(s); p.from = p.to = total * (!active ? .5 : s.dataset.k === active ? GROW : SHRINK); p.sc0 = p.sc; p.sh0 = p.sh = shiftFor(s, sides.indexOf(s), active); });
+    refresh();
   }).observe(split);
-  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => { if (!active) settle(); }, {once:true})));
+  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', refresh, {once:true})));
 }
 function setup() {
   size = sizes().at(-1);
