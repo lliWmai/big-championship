@@ -130,6 +130,7 @@ function clip(actor, fieldSize) {
 // Some phones stall a looping clip (two decoders at once, a hiccup after the screen
 // turns). Nudge any duel or winner clip whose picture stops moving.
 const clipWatch = new WeakMap();
+const warmedClips = new Set();
 setInterval(() => {
   if (document.hidden) return;
   for (const v of app.querySelectorAll('video[autoplay]')) {
@@ -368,9 +369,13 @@ function showGame() {
   const upcoming = new Set();
   for (const choice of pair) {
     const next = bracket({seed:run.seed,votes:[...run.votes,choice]});
-    for (const id of next.pair) upcoming.add(clipSource(actors.get(id),next.round.length).replace(/\.mp4$/,'.jpg'));
+    for (const id of next.pair) upcoming.add(clipSource(actors.get(id),next.round.length));
   }
-  for (const src of upcoming) { const image=new Image(); image.src=src; }
+  // Decode the first frame and fetch the clip itself, so the next pair doesn't flash black.
+  for (const src of upcoming) {
+    const image=new Image(); image.src=src.replace(/\.mp4$/,'.jpg'); image.decode?.().catch(() => {});
+    if (!warmedClips.has(src) && location.protocol.startsWith('http')) { warmedClips.add(src); fetch(src).catch(() => warmedClips.delete(src)); }
+  }
   show(`<div class="match-info"><h2 class="stage">${stage}</h2>
     <strong class="pair-count" aria-label="${pairLabel}">${pairNumber}<small>/${pairCount}</small></strong>
     <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего',female() ? 'Choisis la meilleure' : 'Choisis le meilleur')} ⓘ</button>
