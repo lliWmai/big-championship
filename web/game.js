@@ -350,7 +350,7 @@ function splitMenu(split) {
     const r = split.getBoundingClientRect();
     tpx = (e.clientX - r.left) / r.width * 2 - 1; tpy = (e.clientY - r.top) / r.height * 2 - 1; kick();
   });
-  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { set(''); tpx = tpy = 0; kick(900); } });
+  // leaving the menu with the mouse keeps the opened half and its picture where they are
   const refresh = () => { measure(); kick(); };
   measure();
   active = '__';

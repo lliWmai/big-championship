@@ -211,6 +211,9 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 .split .copy {position:absolute;bottom:0;padding:clamp(22px,4vw,52px);--cs:1;--drop:0px;transform:translate3d(calc(var(--px)*12px),calc(var(--py)*8px + var(--drop)),0) scale(var(--cs));transition:transform .75s cubic-bezier(.2,.7,.2,1),opacity .75s cubic-bezier(.2,.7,.2,1);will-change:transform}
 /* the buttons always keep their place in the layout; a closed half only slides them below its edge, so nothing reflows mid-animation */
 .split .side:not(.on) .copy {--drop:var(--ah,0px)}
+/* the text keeps its own width, so the buttons never re-wrap while a half grows or shrinks */
+.split .copy {width:max-content}
+.split .acts > * {white-space:nowrap}
 .split .s-actors .copy {left:0;transform-origin:left bottom}
 .split .s-actresses .copy {right:0;text-align:right;transform-origin:right bottom}
 .split .side.off .copy {opacity:.5;--cs:.62;--drop:calc(var(--ah,0px) * .62)}
