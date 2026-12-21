@@ -196,11 +196,11 @@ function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
   const pc = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const narrow = matchMedia('(max-width:700px) and (min-height:521px)');
-  const OPEN = pc ? 1.12 : 1.2, REST = 1.06, GROW = 1.7/2.25, SHRINK = .55/2.25;
+  const OPEN = pc ? 1.12 : 1.2, REST = 1.06, GLIDE = 130, GROW = 1.7/2.25, SHRINK = .55/2.25;
   split.classList.toggle('drag', pc);
   let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, opening = false, drag = null, swallow = false;
   const clamp = (n, a, b) => a > b ? (a + b) / 2 : Math.min(Math.max(n, a), b);
-  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, ox:0, oy:0, lx:null, ly:null}]));
+  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, vx:0, vy:0, fx:0, fy:0, ox:0, oy:0, lx:null, ly:null}]));
   // Grid geometry doesn't change while the halves resize (only where it hangs from), so read it rarely.
   let geo = new Map();
   // exact (fractional) sizes: whole-pixel ones leave a hairline gap at the edges
@@ -209,9 +209,14 @@ function splitMenu(split) {
     const g = s.querySelector('.grid'), f = g.children[i === 0 ? 1 : 0], keep = g.style.transform;
     g.style.transform = 'none';
     const r = box(s), b = box(g), fb = f ? box(f) : b;
-    geo.set(s, {w:r.width, h:r.height, Wb:b.width, Hb:b.height, W:b.width, H:b.height, gl:b.left - r.left, gt:b.top - r.top,
+    // the portraits can reach past the grid box, so the edges come from the pictures themselves
+    let W = b.width, H = b.height;
+    for (const img of g.children) { const q = box(img); W = Math.max(W, q.right - b.left); H = Math.max(H, q.bottom - b.top); }
+    geo.set(s, {w:r.width, h:r.height, Wb:b.width, Hb:b.height, W, H, gl:b.left - r.left, gt:b.top - r.top,
       fx:fb.left - b.left + fb.width / 2, fy:fb.top - b.top + fb.height * .45});
     g.style.transform = keep;
+    const acts = s.querySelector('.acts'); // how far a closed half slides its buttons out of view
+    if (acts) s.style.setProperty('--ah', acts.offsetHeight + 'px');
   });
   const size = s => narrow.matches ? box(s).height : box(s).width;
   const shiftFor = (s, i, k) => narrow.matches ? 0 : (i === 0 ? -1 : 1) * (k && s.dataset.k !== k ? 40 : 14);
@@ -228,11 +233,13 @@ function splitMenu(split) {
     return {x:w / 2 - (p.vl + m.fx * sc) - extraX, y:h / 2 - (p.vt + m.fy * sc) - extraY};
   };
   const offset = (s, t) => {
-    const p = st.get(s), k = s.dataset.k, md = pc && k === active ? menuDrag[k] || (menuDrag[k] = {x:0, y:0}) : null;
-    return {x:p.ox * (1 - t) + (md ? md.x * t : k === active ? p.dx : 0), y:p.oy * (1 - t) + (md ? md.y * t : k === active ? p.dy : 0)};
+    const p = st.get(s), on = s.dataset.k === active;
+    return {x:p.ox * (1 - t) + (on ? p.vx : 0), y:p.oy * (1 - t) + (on ? p.vy : 0)};
   };
+  let last = 0;
   const tick = now => {
     if (!split.isConnected) { raf = 0; return; }
+    const dt = Math.min(Math.max(now - (last || now - 16), 1), 50); last = now;
     px += (tpx - px) * .12; py += (tpy - py) * .12;
     let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .002 || now < until;
     sides.forEach((s, i) => {
@@ -243,14 +250,23 @@ function splitMenu(split) {
       const sc = p.sc0 + (p.sc - p.sc0) * t, shift = p.sh0 + (p.sh - p.sh0) * t;
       const ex = px * -26 + shift, ey = py * -18, k = s.dataset.k;
       // the picture follows the lead face; a drag or pan is kept as an offset from there
+      // a drag or pan sets where the picture should go; it glides there instead of snapping
+      if (k === active) {
+        const md = pc ? menuDrag[k] || (menuDrag[k] = {x:0, y:0}) : null, gx = md ? md.x : p.dx, gy = md ? md.y : p.dy;
+        const k1 = 1 - Math.exp(-dt / GLIDE); // same feel at 60 and 120 Hz
+        p.vx += (gx - p.vx) * k1; p.vy += (gy - p.vy) * k1;
+        if (Math.abs(gx - p.vx) + Math.abs(gy - p.vy) < .3) { p.vx = gx; p.vy = gy; } else busy = true;
+      }
       // (the offset the half had before the switch fades out with the same progress, so nothing jumps)
       const d = lead(s, i, w, h, sc, ex, ey), o = offset(s, t);
       let at = place(s, i, w, h, sc, ex, ey, d.x + o.x, d.y + o.y);
       if (k === active && !pc) {
         // a finger pan is counted from where the picture already stands, and a pan past the edge doesn't build up
-        const at0 = place(s, i, w, h, sc, ex, ey, d.x + o.x - p.dx, d.y + o.y - p.dy);
-        at = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.dx, at0.y - ey + p.dy);
-        p.dx = at.x - at0.x; p.dy = at.y - at0.y;
+        const at0 = place(s, i, w, h, sc, ex, ey, d.x + o.x - p.vx, d.y + o.y - p.vy);
+        const goal = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.dx, at0.y - ey + p.dy);
+        p.dx = goal.x - at0.x; p.dy = goal.y - at0.y;
+        at = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.vx, at0.y - ey + p.vy);
+        p.vx = at.x - at0.x; p.vy = at.y - at0.y;
       }
       p.ux = at.x - ex - d.x; p.uy = at.y - ey - d.y; // where the picture really stands, for the next switch
       g.style.setProperty('--tx', at.x.toFixed(1) + 'px');
@@ -259,6 +275,7 @@ function splitMenu(split) {
       s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3));
     });
     raf = busy ? requestAnimationFrame(tick) : 0;
+    if (!raf) last = 0;
   };
   const kick = (ms = 0) => { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(tick); };
   const set = k => {
@@ -268,7 +285,7 @@ function splitMenu(split) {
       const p = st.get(s), t = p.to - p.from ? Math.min(Math.max((size(s) - p.from) / (p.to - p.from), 0), 1) : 1;
       // start from wherever the last animation got to, so a quick switch back doesn't jump
       p.sc0 = p.sc0 + (p.sc - p.sc0) * t; p.sh0 = p.sh0 + (p.sh - p.sh0) * t;
-      const o = p.ux === undefined ? offset(s, t) : {x:p.ux, y:p.uy}; p.ox = o.x; p.oy = o.y; p.dx = p.dy = 0;
+      const o = p.ux === undefined ? offset(s, t) : {x:p.ux, y:p.uy}; p.ox = o.x; p.oy = o.y; p.dx = p.dy = p.vx = p.vy = 0;
       p.from = size(s); p.to = total * (!k ? .5 : s.dataset.k === k ? GROW : SHRINK);
       p.sc = s.dataset.k === k ? OPEN : REST; p.sh = shiftFor(s, i, k);
     });
@@ -288,13 +305,15 @@ function splitMenu(split) {
       if (active !== s.dataset.k) { if (e.pointerType !== 'mouse') { opening = true; set(s.dataset.k); } return; }
       const p = st.get(s);
       if (pc) { const d = menuDrag[s.dataset.k] || {x:0, y:0}; drag = {s, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false}; }
-      else { p.lx = e.clientX; p.ly = e.clientY; }
+      else { p.lx = e.clientX; p.ly = e.clientY; p.lt = performance.now(); p.fx = p.fy = 0; }
     });
     s.addEventListener('pointermove', e => {
       const p = st.get(s);
       if (!pc) {
         if (s.dataset.k !== active || !e.buttons || p.lx === null) return;
-        p.dx += e.clientX - p.lx; p.dy += e.clientY - p.ly; p.lx = e.clientX; p.ly = e.clientY; kick();
+        const mx = e.clientX - p.lx, my = e.clientY - p.ly, now = performance.now(), dt = Math.max(now - (p.lt || now - 16), 1);
+        p.dx += mx; p.dy += my; p.lx = e.clientX; p.ly = e.clientY; p.lt = now;
+        p.fx = p.fx * .6 + mx / dt * .4; p.fy = p.fy * .6 + my / dt * .4; kick(); // finger speed, for a soft fling on release
         return;
       }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
@@ -310,7 +329,11 @@ function splitMenu(split) {
       menuDrag[s.dataset.k] = {x:at.x - ex - l.x, y:at.y - ey - l.y}; kick();
     });
     const end = e => {
-      if (!pc) { st.get(s).lx = null; return; }
+      if (!pc) {
+        const p = st.get(s);
+        if (p.lx !== null && performance.now() - p.lt < 80) { p.dx += p.fx * 140; p.dy += p.fy * 140; kick(); }
+        p.lx = null; p.fx = p.fy = 0; return;
+      }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
       if (drag.moved) swallow = true; // a drag that ends on a button must not press it
       s.classList.remove('dragging'); drag = null;
