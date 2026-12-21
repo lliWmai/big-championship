@@ -12,8 +12,33 @@ let pack, actors, run, scene, size, lockUntil = 0;
 let lastResult;
 const key = () => 'big-championship:run:' + pack.id;
 const languageKey = 'big-championship:language';
-let language = read(languageKey) || (navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
-const t = (en, ru) => language === 'ru' ? ru : en;
+const LANGUAGES = {en:'English', ru:'Русский', fr:'Français'};
+const browserLanguage = navigator.language.toLowerCase().slice(0, 2);
+let language = read(languageKey) || (browserLanguage in LANGUAGES ? browserLanguage : 'en');
+if (!(language in LANGUAGES)) language = 'en';
+// French strings are looked up by their English text; a call can pass its own when it depends on gender.
+const FR = {
+  'ACTORS':'ACTEURS', 'ACTRESSES':'ACTRICES', 'Actor rankings':'Classements des acteurs', 'Actress rankings':'Classements des actrices',
+  'BIG CHAMPIONSHIP home':'BIG CHAMPIONSHIP — accueil', 'Best Actor Winner':'Vainqueur du championnat', 'Best Actress Winner':'Gagnante du championnat',
+  'Best<br>actor':'Meilleur<br>acteur', 'Best<br>actress':'Meilleure<br>actrice', 'BEST ACTOR':'MEILLEUR ACTEUR', 'BEST ACTRESS':'MEILLEURE ACTRICE',
+  'Bracket progress':'Progression du tournoi', 'Championships':'Championnats',
+  'Choose a bracket size. In each pair, choose who you want to advance to the next round. Tap their name to see some of their best-known work. The final pick wins your championship.':
+    'Choisis la taille du tableau. Dans chaque duel, choisis qui passe au tour suivant. Touche un nom pour voir ses films les plus connus. Le dernier choix remporte ton championnat.',
+  'Choose the stronger performance. Tough choice? Whose films would you watch again?':'Choisis la meilleure interprétation. Choix difficile ? De qui reverrais-tu les films ?',
+  'Choose':'Choisir', 'Close':'Fermer', 'Could not load the ranking. Tap Worldwide to retry.':'Impossible de charger le classement. Touche « Mondial » pour réessayer.',
+  'Enter championship':'Commencer le tournoi', 'Final':'Finale', 'Finish a tournament to see your results.':'Termine un tournoi pour voir tes résultats.',
+  'How to play':'Comment jouer', 'KNOWN FOR':'FILMS CONNUS', 'Known for':'Films connus', 'Language':'Langue', 'Last tournament':'Dernier tournoi',
+  'Loading worldwide results…':'Chargement du classement mondial…', 'Match':'Duel', 'My overall':'Mon classement',
+  'No completed tournaments yet.':'Aucun tournoi terminé pour l’instant.', 'One point for each duel won.':'Un point par duel gagné.',
+  'Play again':'Rejouer', 'Quarterfinals':'Quarts de finale', 'Random opponents':'Adversaires au hasard', 'Resume bracket':'Reprendre le tournoi',
+  'Round':'Tour', 'Selecting participants…':'Sélection des participants…', 'Semifinals':'Demi-finales', 'Set up your bracket':'Préparer le tournoi',
+  'Showing the last update. Tap Worldwide to refresh.':'Dernière mise à jour affichée. Touche « Mondial » pour actualiser.',
+  'Start a new bracket':'Nouveau tournoi', 'Start championship':'Lancer le tournoi', 'Starting field':'Nombre de participants',
+  'Top performers from the worldwide ranking':'Les meilleurs du classement mondial', 'Top performers from your overall ranking':'Les meilleurs de ton classement',
+  'View champion':'Voir le vainqueur', 'Worldwide':'Mondial', 'Your bracket saves after every choice.':'Ton tournoi est sauvegardé après chaque choix.',
+  'actors':'acteurs', 'point':'point', 'points':'points'
+};
+const t = (en, ru, fr) => language === 'ru' ? ru : language === 'fr' ? (fr ?? FR[en] ?? en) : en;
 const actorName = a => t(a.name, a.ru || a.name);
 const female = () => pack.id === 'best-actress-v1';
 const title = p => t(p.title, p.id === 'best-actress-v1' ? 'ЛУЧШАЯ АКТРИСА' : 'ЛУЧШИЙ АКТЁР');
@@ -26,8 +51,11 @@ function quantity(n, one, few, many) {
 const actorCount = n => n+' '+t('actors', quantity(n,'актёр','актёра','актёров'));
 function updateHeader() {
   document.documentElement.lang = language;
-  document.querySelector('#language').value = language;
-  document.querySelector('#language').setAttribute('aria-label',t('Language','Язык'));
+  const picker = document.querySelector('#language');
+  picker.textContent = language.toUpperCase();
+  picker.setAttribute('aria-label',t('Language','Язык')+': '+LANGUAGES[language]);
+  document.querySelector('.lang-menu').innerHTML = Object.entries(LANGUAGES).map(([code,name]) =>
+    `<li role="option" aria-selected="${code===language}"><button type="button" data-lang="${code}" lang="${code}"><b>${code.toUpperCase()}</b>${name}</button></li>`).join('');
   document.querySelector('#rules').textContent = t('How to play','Как играть');
   document.querySelector('#home').setAttribute('aria-label',t('BIG CHAMPIONSHIP home','BIG CHAMPIONSHIP — на главную'));
   dialog.querySelector('.close').setAttribute('aria-label',t('Close','Закрыть'));
@@ -102,6 +130,7 @@ function clip(actor, fieldSize) {
 // Some phones stall a looping clip (two decoders at once, a hiccup after the screen
 // turns). Nudge any duel or winner clip whose picture stops moving.
 const clipWatch = new WeakMap();
+const warmedClips = new Set();
 setInterval(() => {
   if (document.hidden) return;
   for (const v of app.querySelectorAll('video[autoplay]')) {
@@ -157,74 +186,115 @@ function lobby() {
   show(`<section class="split" aria-label="${t('Championships','Чемпионаты')}">${sides.join('')}<div class="seam"></div></section>`);
   splitMenu(app.querySelector('.split'));
 }
-// Split main menu: the hovered (or tapped) half widens. On a computer, or a phone held
-// sideways, the opened half's picture can be dragged; it stays put until the game restarts.
+// Split main menu. The halves resize with CSS; every frame the pictures are placed from the
+// halves' current size, so the border, zoom and picture move as one and no gap can open.
+// Computers: the early look, and the opened half's picture can be dragged up to its edges.
+// Touch screens: a tap pins a half, and sliding a finger pans it.
 let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
-const menuDrag = {}; // dragged offset of each half's picture, kept for this launch only
+const menuDrag = {}; // where each half's picture was dragged on a computer; kept for this launch only
 function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
-  const REST = 1.06, MX = 30, MY = 22;
-  const hover = matchMedia('(hover: hover) and (pointer: fine)');
-  const sideways = matchMedia('(orientation: landscape)');
-  const canDrag = () => hover.matches || sideways.matches;
-  // a draggable picture opens larger, so there is somewhere to drag it
-  const open = () => canDrag() ? 1.5 : 1.2;
-  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, opening = false, drag = null, swallow = false, timer = 0;
-  const clamp = (n, a, b) => Math.min(Math.max(n, a), b);
-  const shiftOf = (s, i) => {
-    if (matchMedia('(max-width:700px) and (min-height:521px)').matches) return 0;
-    return (s.classList.contains('off') ? 40 : 14) * (i === 0 ? -1 : 1);
+  const pc = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const narrow = matchMedia('(max-width:700px) and (min-height:521px)');
+  const OPEN = pc ? 1.12 : 1.2, REST = 1.06, GLIDE = 130, GROW = 1.7/2.25, SHRINK = .55/2.25;
+  split.classList.toggle('drag', pc);
+  let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, opening = false, drag = null, swallow = false;
+  const clamp = (n, a, b) => a > b ? (a + b) / 2 : Math.min(Math.max(n, a), b);
+  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, vx:0, vy:0, fx:0, fy:0, ox:0, oy:0, lx:null, ly:null}]));
+  // Grid geometry doesn't change while the halves resize (only where it hangs from), so read it rarely.
+  let geo = new Map();
+  // exact (fractional) sizes: whole-pixel ones leave a hairline gap at the edges
+  const box = el => el.getBoundingClientRect();
+  const measure = () => sides.forEach((s, i) => {
+    const g = s.querySelector('.grid'), f = g.children[i === 0 ? 1 : 0], keep = g.style.transform;
+    g.style.transform = 'none';
+    const r = box(s), b = box(g), fb = f ? box(f) : b;
+    // the portraits can reach past the grid box, so the edges come from the pictures themselves
+    let W = b.width, H = b.height;
+    for (const img of g.children) { const q = box(img); W = Math.max(W, q.right - b.left); H = Math.max(H, q.bottom - b.top); }
+    geo.set(s, {w:r.width, h:r.height, Wb:b.width, Hb:b.height, W, H, gl:b.left - r.left, gt:b.top - r.top,
+      fx:fb.left - b.left + fb.width / 2, fy:fb.top - b.top + fb.height * .45});
+    g.style.transform = keep;
+    const acts = s.querySelector('.acts'); // how far a closed half slides its buttons out of view
+    if (acts) s.style.setProperty('--ah', acts.offsetHeight + 'px');
+  });
+  const size = s => narrow.matches ? box(s).height : box(s).width;
+  const shiftFor = (s, i, k) => narrow.matches ? 0 : (i === 0 ? -1 : 1) * (k && s.dataset.k !== k ? 40 : 14);
+  // place one half: base is the wanted offset; returns the offset actually used (never past the edges)
+  const place = (s, i, w, h, sc, extraX, extraY, baseX, baseY) => {
+    const m = geo.get(s);
+    const gl = m.gl + (i === 1 && !narrow.matches ? w - m.w : 0), gt = m.gt + (i === 1 && narrow.matches ? h - m.h : 0);
+    const vl = gl + m.Wb * (1 - sc) / 2, vt = gt + m.Hb * (1 - sc) / 2;
+    const x = clamp(baseX + extraX, w - (vl + m.W * sc), -vl), y = clamp(baseY + extraY, h - (vt + m.H * sc), -vt);
+    return {x, y, vl, vt};
   };
-  // the range a picture may move while still covering its half (layout is read once, not every frame)
-  const range = (s, i, sc) => {
-    const g = s.querySelector('.grid'), W = g.offsetWidth, H = g.offsetHeight;
-    const Wc = Math.max(W, g.scrollWidth), Hc = Math.max(H, g.scrollHeight);
-    const left = g.offsetLeft + W * (1 - sc) / 2 + shiftOf(s, i), top = g.offsetTop + H * (1 - sc) / 2;
-    const mx = Math.min(MX, (Wc * sc - s.clientWidth) / 2), my = Math.min(MY, (Hc * sc - s.clientHeight) / 2);
-    return {
-      x0: Math.min(s.clientWidth + mx - (left + Wc * sc), 0), x1: Math.max(-mx - left, 0),
-      y0: Math.min(s.clientHeight + my - (top + Hc * sc), 0), y1: Math.max(-my - top, 0),
-      left, top, sc
-    };
+  const lead = (s, i, w, h, sc, extraX, extraY) => {
+    const m = geo.get(s), p = place(s, i, w, h, sc, 0, 0, 0, 0);
+    return {x:w / 2 - (p.vl + m.fx * sc) - extraX, y:h / 2 - (p.vt + m.fy * sc) - extraY};
   };
-  const put = (s, x, y) => { const g = s.querySelector('.grid'); g.style.setProperty('--tx', x.toFixed(1) + 'px'); g.style.setProperty('--ty', y.toFixed(1) + 'px'); };
-  // closed halves frame their lead portrait (Garfield / Hathaway); the open half keeps its dragged spot
-  const lead = (s, i, sc) => {
-    const r = range(s, i, sc), f = s.querySelector('.grid').children[i === 0 ? 1 : 0];
-    if (!f) return {x:0, y:0};
-    const cx = r.left + (f.offsetLeft + f.offsetWidth / 2) * sc, cy = r.top + (f.offsetTop + f.offsetHeight * .45) * sc;
-    return {x:clamp(s.clientWidth / 2 - cx, r.x0, r.x1), y:clamp(s.clientHeight / 2 - cy, r.y0, r.y1)};
+  const offset = (s, t) => {
+    const p = st.get(s), on = s.dataset.k === active;
+    return {x:p.ox * (1 - t) + (on ? p.vx : 0), y:p.oy * (1 - t) + (on ? p.vy : 0)};
   };
-  const frame = snap => {
-    split.classList.toggle('snap', !!snap);
-    split.classList.toggle('big', canDrag());
+  let last = 0;
+  const tick = now => {
+    if (!split.isConnected) { raf = 0; return; }
+    const dt = Math.min(Math.max(now - (last || now - 16), 1), 50); last = now;
+    px += (tpx - px) * .12; py += (tpy - py) * .12;
+    let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .002 || now < until;
     sides.forEach((s, i) => {
-      const k = s.dataset.k;
-      if (k === active && canDrag()) {
-        // first opening lands on the lead portrait; after that the picture stays where it was dragged
-        const r = range(s, i, open()), d = menuDrag[k] || lead(s, i, open());
-        d.x = clamp(d.x, r.x0, r.x1); d.y = clamp(d.y, r.y0, r.y1); menuDrag[k] = d;
-        put(s, d.x, d.y);
-      } else if (k === active) put(s, 0, 0);
-      else { const d = lead(s, i, REST); put(s, d.x, d.y); }
+      const p = st.get(s), g = s.querySelector('.grid'), r = box(s), w = r.width, h = r.height;
+      if (!geo.has(s)) return;
+      // progress of this half's resize decides how far zoom and shift have moved
+      const span = p.to - p.from, t = span ? Math.min(Math.max((size(s) - p.from) / span, 0), 1) : 1;
+      const sc = p.sc0 + (p.sc - p.sc0) * t, shift = p.sh0 + (p.sh - p.sh0) * t;
+      const ex = px * -26 + shift, ey = py * -18, k = s.dataset.k;
+      // the picture follows the lead face; a drag or pan is kept as an offset from there
+      // a drag or pan sets where the picture should go; it glides there instead of snapping
+      if (k === active) {
+        const md = pc ? menuDrag[k] || (menuDrag[k] = {x:0, y:0}) : null, gx = md ? md.x : p.dx, gy = md ? md.y : p.dy;
+        const k1 = 1 - Math.exp(-dt / GLIDE); // same feel at 60 and 120 Hz
+        p.vx += (gx - p.vx) * k1; p.vy += (gy - p.vy) * k1;
+        if (Math.abs(gx - p.vx) + Math.abs(gy - p.vy) < .3) { p.vx = gx; p.vy = gy; } else busy = true;
+      }
+      // (the offset the half had before the switch fades out with the same progress, so nothing jumps)
+      const d = lead(s, i, w, h, sc, ex, ey), o = offset(s, t);
+      let at = place(s, i, w, h, sc, ex, ey, d.x + o.x, d.y + o.y);
+      if (k === active && !pc) {
+        // a finger pan is counted from where the picture already stands, and a pan past the edge doesn't build up
+        const at0 = place(s, i, w, h, sc, ex, ey, d.x + o.x - p.vx, d.y + o.y - p.vy);
+        const goal = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.dx, at0.y - ey + p.dy);
+        p.dx = goal.x - at0.x; p.dy = goal.y - at0.y;
+        at = place(s, i, w, h, sc, ex, ey, at0.x - ex + p.vx, at0.y - ey + p.vy);
+        p.vx = at.x - at0.x; p.vy = at.y - at0.y;
+      }
+      p.ux = at.x - ex - d.x; p.uy = at.y - ey - d.y; // where the picture really stands, for the next switch
+      g.style.setProperty('--tx', at.x.toFixed(1) + 'px');
+      g.style.setProperty('--ty', at.y.toFixed(1) + 'px');
+      g.style.setProperty('--sc', sc.toFixed(4));
+      s.style.setProperty('--px', px.toFixed(3)); s.style.setProperty('--py', py.toFixed(3));
     });
-    if (snap) requestAnimationFrame(() => requestAnimationFrame(() => split.classList.remove('snap')));
+    raf = busy ? requestAnimationFrame(tick) : 0;
+    if (!raf) last = 0;
   };
+  const kick = (ms = 0) => { until = Math.max(until, performance.now() + ms); if (!raf) raf = requestAnimationFrame(tick); };
   const set = k => {
     if (k === active) return;
+    const total = narrow.matches ? split.clientHeight : split.clientWidth;
+    sides.forEach((s, i) => {
+      const p = st.get(s), t = p.to - p.from ? Math.min(Math.max((size(s) - p.from) / (p.to - p.from), 0), 1) : 1;
+      // start from wherever the last animation got to, so a quick switch back doesn't jump
+      p.sc0 = p.sc0 + (p.sc - p.sc0) * t; p.sh0 = p.sh0 + (p.sh - p.sh0) * t;
+      const o = p.ux === undefined ? offset(s, t) : {x:p.ux, y:p.uy}; p.ox = o.x; p.oy = o.y; p.dx = p.dy = p.vx = p.vy = 0;
+      p.from = size(s); p.to = total * (!k ? .5 : s.dataset.k === k ? GROW : SHRINK);
+      p.sc = s.dataset.k === k ? OPEN : REST; p.sh = shiftFor(s, i, k);
+    });
     active = menuOpen = k;
     sides.forEach(s => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
     const i = sides.findIndex(s => s.dataset.k === k);
-    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? 1.7/2.25*100 : .55/2.25*100) + '%');
-    // measure once the halves have finished resizing
-    clearTimeout(timer); timer = setTimeout(() => frame(false), 780);
+    split.style.setProperty('--seam', (i < 0 ? 50 : i === 0 ? GROW * 100 : SHRINK * 100) + '%');
+    kick(900);
   };
-  const tick = () => {
-    px += (tpx - px) * .12; py += (tpy - py) * .12;
-    split.style.setProperty('--px', px.toFixed(3)); split.style.setProperty('--py', py.toFixed(3));
-    raf = split.isConnected && Math.abs(tpx - px) + Math.abs(tpy - py) > .002 ? requestAnimationFrame(tick) : 0;
-  };
-  const aim = (x, y) => { tpx = x; tpy = y; if (!raf) raf = requestAnimationFrame(tick); };
   sides.forEach((s, i) => {
     s.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !drag) set(s.dataset.k); });
     s.addEventListener('focusin', () => set(s.dataset.k));
@@ -233,26 +303,39 @@ function splitMenu(split) {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       // the tap that opens a closed half only opens it
       if (active !== s.dataset.k) { if (e.pointerType !== 'mouse') { opening = true; set(s.dataset.k); } return; }
-      if (!canDrag()) return;
-      const d = menuDrag[s.dataset.k] || (menuDrag[s.dataset.k] = lead(s, i, open()));
-      drag = {s, i, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false, r:null};
+      const p = st.get(s);
+      if (pc) { const d = menuDrag[s.dataset.k] || {x:0, y:0}; drag = {s, id:e.pointerId, x0:e.clientX, y0:e.clientY, dx:d.x, dy:d.y, moved:false}; }
+      else { p.lx = e.clientX; p.ly = e.clientY; p.lt = performance.now(); p.fx = p.fy = 0; }
     });
     s.addEventListener('pointermove', e => {
+      const p = st.get(s);
+      if (!pc) {
+        if (s.dataset.k !== active || !e.buttons || p.lx === null) return;
+        const mx = e.clientX - p.lx, my = e.clientY - p.ly, now = performance.now(), dt = Math.max(now - (p.lt || now - 16), 1);
+        p.dx += mx; p.dy += my; p.lx = e.clientX; p.ly = e.clientY; p.lt = now;
+        p.fx = p.fx * .6 + mx / dt * .4; p.fy = p.fy * .6 + my / dt * .4; kick(); // finger speed, for a soft fling on release
+        return;
+      }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
       const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
       if (!drag.moved) {
         if (Math.hypot(dx, dy) < 8) return;
-        drag.moved = true; drag.r = range(s, i, open()); s.classList.add('dragging');
+        drag.moved = true; s.classList.add('dragging');
         try { s.setPointerCapture(e.pointerId); } catch {}
       }
-      const d = menuDrag[s.dataset.k], r = drag.r;
-      d.x = clamp(drag.dx + dx, r.x0, r.x1); d.y = clamp(drag.dy + dy, r.y0, r.y1);
-      put(s, d.x, d.y);
+      // keep the stored spot inside the edges so dragging back responds at once
+      const r = box(s), w = r.width, h = r.height, ex = px * -26 + p.sh, ey = py * -18, l = lead(s, i, w, h, p.sc, ex, ey);
+      const at = place(s, i, w, h, p.sc, ex, ey, l.x + drag.dx + dx, l.y + drag.dy + dy);
+      menuDrag[s.dataset.k] = {x:at.x - ex - l.x, y:at.y - ey - l.y}; kick();
     });
     const end = e => {
+      if (!pc) {
+        const p = st.get(s);
+        if (p.lx !== null && performance.now() - p.lt < 80) { p.dx += p.fx * 140; p.dy += p.fy * 140; kick(); }
+        p.lx = null; p.fx = p.fy = 0; return;
+      }
       if (!drag || drag.s !== s || drag.id !== e.pointerId) return;
-      // a drag that ends on a button must not press it
-      if (drag.moved) swallow = true;
+      if (drag.moved) swallow = true; // a drag that ends on a button must not press it
       s.classList.remove('dragging'); drag = null;
     };
     s.addEventListener('pointerup', end);
@@ -265,20 +348,24 @@ function splitMenu(split) {
   split.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || drag) return;
     const r = split.getBoundingClientRect();
-    aim((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
+    tpx = (e.clientX - r.left) / r.width * 2 - 1; tpy = (e.clientY - r.top) / r.height * 2 - 1; kick();
   });
-  split.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !drag) { set(''); aim(0, 0); } });
+  // leaving the menu with the mouse keeps the opened half and its picture where they are
+  const refresh = () => { measure(); kick(); };
+  measure();
   active = '__';
-  set(hover.matches ? '' : menuOpen);
-  clearTimeout(timer);
-  requestAnimationFrame(() => frame(true));
-  // re-frame without a glide when the window or phone orientation changes
+  set(menuOpen); // a redraw (e.g. language change) keeps the opened half
+  sides.forEach(s => { const p = st.get(s); p.sc0 = p.sc; p.sh0 = p.sh; p.from = p.to; }); // no animation on first paint
+  tick(performance.now());
   let lastW = split.clientWidth, lastH = split.clientHeight;
   new ResizeObserver(() => {
     if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
-    lastW = split.clientWidth; lastH = split.clientHeight; frame(true);
+    lastW = split.clientWidth; lastH = split.clientHeight;
+    const total = narrow.matches ? lastH : lastW;
+    sides.forEach(s => { const p = st.get(s); p.from = p.to = total * (!active ? .5 : s.dataset.k === active ? GROW : SHRINK); p.sc0 = p.sc; p.sh0 = p.sh = shiftFor(s, sides.indexOf(s), active); });
+    refresh();
   }).observe(split);
-  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', () => frame(true), {once:true})));
+  sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', refresh, {once:true})));
 }
 function setup() {
   size = sizes().at(-1);
@@ -362,12 +449,16 @@ function showGame() {
   const upcoming = new Set();
   for (const choice of pair) {
     const next = bracket({seed:run.seed,votes:[...run.votes,choice]});
-    for (const id of next.pair) upcoming.add(clipSource(actors.get(id),next.round.length).replace(/\.mp4$/,'.jpg'));
+    for (const id of next.pair) upcoming.add(clipSource(actors.get(id),next.round.length));
   }
-  for (const src of upcoming) { const image=new Image(); image.src=src; }
+  // Decode the first frame and fetch the clip itself, so the next pair doesn't flash black.
+  for (const src of upcoming) {
+    const image=new Image(); image.src=src.replace(/\.mp4$/,'.jpg'); image.decode?.().catch(() => {});
+    if (!warmedClips.has(src) && location.protocol.startsWith('http')) { warmedClips.add(src); fetch(src).catch(() => warmedClips.delete(src)); }
+  }
   show(`<div class="match-info"><h2 class="stage">${stage}</h2>
     <strong class="pair-count" aria-label="${pairLabel}">${pairNumber}<small>/${pairCount}</small></strong>
-    <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего')} ⓘ</button>
+    <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего',female() ? 'Choisis la meilleure' : 'Choisis le meilleur')} ⓘ</button>
     <div id="choice-tip" hidden><p>${t('Choose the stronger performance. Tough choice? Whose films would you watch again?',
     'Выбери того, у кого лучшее актёрское мастерство. Тяжёлый выбор? Чьи фильмы хочется пересмотреть?')}</p></div></div></div>
     <progress aria-label="${t('Bracket progress','Ход турнира')}" value="${matches.length}" max="${run.seed.length-1}"></progress>
@@ -530,7 +621,7 @@ function showWorks(id) {
     const name = esc(t(film.en,film.ru));
     const badge = (label, rating, style, url) => rating ?
       `<a class="rating" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${name} · ${label} ${Number(rating).toFixed(1)}"><b class="${style}">${label}</b> ${Number(rating).toFixed(1)}</a>` : '';
-    return `<li><img src="posters/${film.id}.jpg" alt="" width="84" height="126">
+    return `<li><img src="${language === 'ru' ? 'posters' : 'posters-en'}/${film.id}.jpg" onerror="this.onerror=null;this.src='posters/${film.id}.jpg'" alt="" width="84" height="126">
       <div><h3>${name}</h3><div class="ratings">${badge(t('KP','КП'),film.kp,'kp',film.url)}${badge('IMDb',film.im,'imdb','https://www.imdb.com/title/'+film.imdbId+'/')}</div></div></li>`;
   }).join('');
   modal(`<div class="filmography"><h2>${esc(actorName(actor))}</h2><p class="films-label">${t('KNOWN FOR','ИЗВЕСТНЫЕ РАБОТЫ')}</p>
@@ -589,12 +680,23 @@ document.querySelector('#rules').onclick = () => modal(`<h2>${t('How to play','�
   <p>${t('Choose a bracket size. In each pair, choose who you want to advance to the next round. Tap their name to see some of their best-known work. The final pick wins your championship.',
   'Выбери размер турнира. В каждой паре реши, кто пройдёт в следующий раунд. Нажми на имя, чтобы увидеть его известные работы. В финале твой выбор определит победителя.')}</p>
   <p>${t('Your bracket saves after every choice.','Турнир сохраняется после каждого выбора.')}</p>`);
-document.querySelector('#language').onchange = event => {
-  language = event.target.value;
+// Language picker styled like the rest of the game (a native select can't be).
+const languageButton = document.querySelector('#language'), languageMenu = document.querySelector('.lang-menu');
+const languageOpen = open => { languageMenu.hidden = !open; languageButton.setAttribute('aria-expanded', open); };
+languageButton.onclick = event => { event.stopPropagation(); languageOpen(languageMenu.hidden); };
+languageMenu.onclick = event => {
+  const choice = event.target.closest('[data-lang]');
+  if (!choice) return;
+  event.stopPropagation();
+  languageOpen(false);
+  if (choice.dataset.lang === language) return;
+  language = choice.dataset.lang;
   save(languageKey,language);
   updateHeader();
   if (scene === 'lobby') lobby(); else showGame();
 };
+document.addEventListener('click', event => { if (!languageMenu.hidden && !event.target.closest('.lang')) languageOpen(false); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !languageMenu.hidden) { languageOpen(false); languageButton.focus(); } });
 updateHeader();
 window.gameBack=()=>{if(dialog.open){dialog.close();return true}if(ranking.open){ranking.close();return true}if(scene!=='lobby'){lobby();return true}return false};
 selectPack(read('big-championship:pack'));
