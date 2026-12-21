@@ -354,7 +354,7 @@ function splitMenu(split) {
   const refresh = () => { measure(); kick(); };
   measure();
   active = '__';
-  set(pc ? '' : menuOpen);
+  set(menuOpen); // a redraw (e.g. language change) keeps the opened half
   sides.forEach(s => { const p = st.get(s); p.sc0 = p.sc; p.sh0 = p.sh; p.from = p.to; }); // no animation on first paint
   tick(performance.now());
   let lastW = split.clientWidth, lastH = split.clientHeight;

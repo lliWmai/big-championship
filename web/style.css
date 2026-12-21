@@ -212,7 +212,7 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 /* the buttons always keep their place in the layout; a closed half only slides them below its edge, so nothing reflows mid-animation */
 .split .side:not(.on) .copy {--drop:var(--ah,0px)}
 /* the text keeps its own width, so the buttons never re-wrap while a half grows or shrinks */
-.split .copy {width:max-content}
+.split .copy {width:max-content;max-width:75.5cqw;box-sizing:border-box}
 .split .acts > * {white-space:nowrap}
 .split .s-actors .copy {left:0;transform-origin:left bottom}
 .split .s-actresses .copy {right:0;text-align:right;transform-origin:right bottom}
