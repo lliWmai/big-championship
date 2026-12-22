@@ -1,4 +1,5 @@
 :root {
+  --vh: 1vh; /* 1% of the screen height; game.js corrects it when the browser reports a wrong one */
   color-scheme: dark;
   --bg: #141418;
   --surface: #201f25;
@@ -8,6 +9,7 @@
   --line: #464047;
   font-family: "Segoe UI", Arial, sans-serif;
 }
+@supports(height:1dvh){:root {--vh:1dvh}}
 * {box-sizing:border-box}
 body {margin:0; background:var(--bg); color:var(--ink)}
 button,select {font:inherit;color:inherit}
@@ -41,7 +43,7 @@ progress {appearance:none;display:block;width:100%;height:3px;border:0;margin:0 
 progress::-webkit-progress-bar {background:var(--line)}
 progress::-webkit-progress-value {background:var(--gold)}
 .duel {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;position:relative}
-.duel-card {padding:0;text-align:left;background:#100f11;border:1px solid var(--line);border-radius:9px;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;height:clamp(200px,55dvh,560px);touch-action:manipulation}
+.duel-card {padding:0;text-align:left;background:#100f11;border:1px solid var(--line);border-radius:9px;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;height:clamp(200px,calc(var(--vh)*55),560px);touch-action:manipulation}
 .duel-card video,.winner video {display:block;width:100%;height:100%;object-fit:contain;background:#101013;min-height:0;pointer-events:none}
 .caption {display:block;background:var(--surface);padding:12px 15px}
 .caption strong {font:500 clamp(20px,2.7vw,34px)/1.1 Georgia,serif}
@@ -49,12 +51,12 @@ progress::-webkit-progress-value {background:var(--gold)}
 @media(hover:hover){.duel-card:hover {border-color:var(--gold)}}
 .foot {margin-top:10px}
 .winner {max-width:540px;margin:0 auto;padding:8px;border:1px solid #827183;background:var(--surface);text-align:center}
-.winner video {height:clamp(140px,49dvh,480px)}
+.winner video {height:clamp(140px,calc(var(--vh)*49),480px)}
 .winner figcaption {padding:19px 8px}
 .winner figcaption p {margin:0 0 8px}
 .winner h1 {font-size:clamp(32px,5vw,60px)}
 .center {text-align:center;margin-top:8px}
-dialog {width:min(440px,92vw);max-height:85dvh;background:var(--surface);color:var(--ink);border:1px solid #715d73;border-radius:10px;padding:24px}
+dialog {width:min(440px,92vw);max-height:calc(var(--vh)*85);background:var(--surface);color:var(--ink);border:1px solid #715d73;border-radius:10px;padding:24px}
 dialog::backdrop {background:#09080cc9}
 dialog {position:fixed}
 .close {position:absolute;top:12px;right:12px;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;z-index:1;color:var(--ink);background:#332f3c}
@@ -66,25 +68,21 @@ dialog h2 {margin:8px 0 18px}
 dialog label {display:block;margin-bottom:8px}
 dialog p {line-height:1.5;color:var(--muted)}
 select {padding:11px;background:#302d32;border:1px solid var(--line);width:100%;border-radius:4px}
-@media(max-width:640px) and (orientation:portrait){
-  .bar {padding:6px 13px}
-  .hero {grid-template-columns:1fr;min-height:0}
-  .hero-copy {padding:28px 22px}
-  .hero h1 {font-size:clamp(42px,12vw,66px)}
-  .cast-count {margin:9px 0 21px}
-  .collage {height:clamp(172px,29dvh,290px)}
-  .duel {grid-template-columns:1fr;gap:10px}
-  .duel-card {height:clamp(136px, calc((100dvh - 205px)/2),360px)}
-  .caption {padding:6px 12px}
-}
-@media(max-height:500px) and (orientation:landscape){
-  .bar {padding:0 15px}
-  main {padding:9px 15px}
-  .duel-card {height:clamp(134px,calc(100dvh - 168px),360px)}
-  .caption {padding:4px 10px}
-  .headrow {margin:4px 0}
-  .foot {margin-top:0}
-}
+:where(.upright) .bar {padding:6px 13px}
+:where(.upright) .hero {grid-template-columns:1fr;min-height:0}
+:where(.upright) .hero-copy {padding:28px 22px}
+:where(.upright) .hero h1 {font-size:clamp(42px,12vw,66px)}
+:where(.upright) .cast-count {margin:9px 0 21px}
+:where(.upright) .collage {height:clamp(172px,calc(var(--vh)*29),290px)}
+:where(.upright) .duel {grid-template-columns:1fr;gap:10px}
+:where(.upright) .duel-card {height:clamp(136px, calc((var(--vh)*100 - 205px)/2),360px)}
+:where(.upright) .caption {padding:6px 12px}
+:where(.short) .bar {padding:0 15px}
+:where(.short) main {padding:9px 15px}
+:where(.short) .duel-card {height:clamp(134px,calc(var(--vh)*100 - 168px),360px)}
+:where(.short) .caption {padding:4px 10px}
+:where(.short) .headrow {margin:4px 0}
+:where(.short) .foot {margin-top:0}
 
 .nav-tools {display:flex;align-items:center;gap:10px}
 .lang {position:relative}
@@ -104,19 +102,15 @@ select {padding:11px;background:#302d32;border:1px solid var(--line);width:100%;
 .cast-count span {padding-left:12px;border-left:1px solid #78708c;font-weight:600;font-size:13px;letter-spacing:.16em}
 html[lang=ru] .hero h1 {font-size:clamp(38px,6.5vw,87px)}
 @media(max-width:420px){.bar{gap:2px}.brand{padding:0;gap:5px}.nav-tools{gap:2px}.quiet{font-size:12px}}
-.in-duel {display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;min-height:250px}
+.in-duel {display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(var(--vh)*100);min-height:250px}
 .in-duel .bar {max-width:none;padding:2px clamp(8px,2vw,24px)}
 .in-duel main {display:grid;grid-template-rows:auto 2px minmax(0,1fr);gap:5px;width:100%;max-width:none;margin:0;padding:4px 6px 6px}
 .match-info {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px}
 .in-duel progress {margin:0;height:2px}
 .in-duel .duel {gap:6px;min-height:0}
 .in-duel .duel-card {height:100%;min-height:0;min-width:0}
-@media(max-width:640px) and (orientation:portrait){
-  .in-duel .duel {grid-template-rows:repeat(2,minmax(0,1fr))}
-}
-@media(max-height:500px) and (orientation:landscape){
-  .in-duel main {gap:3px;padding-top:0}
-}
+:where(.upright) .in-duel .duel {grid-template-rows:repeat(2,minmax(0,1fr))}
+:where(.short) .in-duel main {gap:3px;padding-top:0}
 .filter-defs {position:absolute;pointer-events:none}
 .collage img[src="cover-al-pacino.jpg"] {filter:grayscale(1) brightness(.4) contrast(1.08)}
 .collage img[src$="/ben-affleck.jpg"] {--portrait-light:.78}
@@ -156,7 +150,7 @@ html,button,button *,label,input {-webkit-tap-highlight-color:transparent}
 .works-list {list-style:none;padding:0;margin:0}
 .works-list li {padding:10px 0;border-top:1px solid var(--line)}
 
-dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(18px,3.2vw,38px);background:linear-gradient(135deg,#28252f,#19191e);border-color:#60566d}
+dialog:has(.filmography) {width:min(880px,94vw);max-height:calc(var(--vh)*90);padding:clamp(18px,3.2vw,38px);background:linear-gradient(135deg,#28252f,#19191e);border-color:#60566d}
 .filmography h2 {margin:0;font:500 clamp(30px,4vw,48px)/1.1 Georgia,serif;letter-spacing:-.045em}
 .films-label {margin:8px 0 20px}
 .works-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -171,7 +165,7 @@ dialog:has(.filmography) {width:min(880px,94vw);max-height:90dvh;padding:clamp(1
 .rating {display:inline-flex;align-items:center;gap:5px;min-height:32px;text-decoration:none}
 .rating:hover,.rating:focus-visible {text-decoration:underline;text-underline-offset:3px}
 .result-actions {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px;margin:16px auto}
-#ranking {width:min(620px,94vw);height:min(660px,85vh);height:min(660px,85dvh);padding:clamp(16px,4vw,32px);overflow:hidden}
+#ranking {width:min(620px,94vw);height:min(660px,calc(var(--vh)*85));padding:clamp(16px,4vw,32px);overflow:hidden}
 #ranking section {height:100%;display:flex;flex-direction:column}
 #ranking h2,#ranking .rank-tabs {flex:none}
 .rank-panel {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
@@ -229,30 +223,26 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
 .split .start-small {margin-top:0}
 .split .lobby-ranking {margin-top:0}
 .split .seam {position:absolute;top:0;bottom:0;width:2px;left:calc(var(--seam,50%) - 1px);background:linear-gradient(#e7c79000,#e7c790aa 30%,#b3a2eeaa 70%,#b3a2ee00);transition:left .75s cubic-bezier(.2,.7,.2,1);pointer-events:none;z-index:3;box-shadow:0 0 18px #e7c79055}
-@media(max-width:700px) and (min-height:521px){
-  .split {flex-direction:column;height:calc(100dvh - 110px);min-height:460px;max-height:720px}
-  /* a fixed-size picture: resizing it every frame while a half grows made phones stutter */
-  .split .grid {width:112cqw;left:-6cqw!important;right:auto!important;height:78cqh}
-  .split .s-actors .grid {top:-3cqh;bottom:auto}
-  .split .s-actresses .grid {bottom:-3cqh;top:auto}
-  .split .s-actresses .copy {left:0;right:auto;text-align:left;transform-origin:left bottom}
-  .split .s-actresses .acts {justify-items:start}
-  .split .s-actresses .cast-count {justify-content:flex-start}
-  .split .seam {left:0;right:0;width:auto;height:2px;top:calc(var(--seam,50%) - 1px);bottom:auto;transition:top .75s cubic-bezier(.2,.7,.2,1);background:linear-gradient(90deg,#e7c79000,#e7c790aa 30%,#b3a2eeaa 70%,#b3a2ee00)}
-  .split .copy {padding:20px 22px}
-}
+:where(.tall) .split {flex-direction:column;height:calc(var(--vh)*100 - 110px);min-height:460px;max-height:720px}
+/* a fixed-size picture: resizing it every frame while a half grows made phones stutter */
+:where(.tall) .split .grid {width:112cqw;left:-6cqw!important;right:auto!important;height:78cqh}
+:where(.tall) .split .s-actors .grid {top:-3cqh;bottom:auto}
+:where(.tall) .split .s-actresses .grid {bottom:-3cqh;top:auto}
+:where(.tall) .split .s-actresses .copy {left:0;right:auto;text-align:left;transform-origin:left bottom}
+:where(.tall) .split .s-actresses .acts {justify-items:start}
+:where(.tall) .split .s-actresses .cast-count {justify-content:flex-start}
+:where(.tall) .split .seam {left:0;right:0;width:auto;height:2px;top:calc(var(--seam,50%) - 1px);bottom:auto;transition:top .75s cubic-bezier(.2,.7,.2,1);background:linear-gradient(90deg,#e7c79000,#e7c790aa 30%,#b3a2eeaa 70%,#b3a2ee00)}
+:where(.tall) .split .copy {padding:20px 22px}
 @media(prefers-reduced-motion:reduce){.split *{transition:none!important}}
-@media(max-height:520px) and (orientation:landscape){
-  .split {height:calc(100dvh - 86px);min-height:240px;max-height:none}
-  .split h2,html[lang=ru] .split h2 {font-size:clamp(24px,4vw,40px)}
-  .split .copy {padding:16px 22px}
-  .split .cast-count {margin:6px 0 12px}
-  .split .acts {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
-  .split .s-actresses .acts {justify-content:flex-end}
-  .split .start {min-height:38px;padding:8px 14px}
-}
+:where(.short) .split {height:calc(var(--vh)*100 - 86px);min-height:240px;max-height:none}
+:where(.short) .split h2,html:where(.short)[lang=ru] .split h2 {font-size:clamp(24px,4vw,40px)}
+:where(.short) .split .copy {padding:16px 22px}
+:where(.short) .split .cast-count {margin:6px 0 12px}
+:where(.short) .split .acts {display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+:where(.short) .split .s-actresses .acts {justify-content:flex-end}
+:where(.short) .split .start {min-height:38px;padding:8px 14px}
 /* The menu fills the screen below the header, without a frame. */
-.in-lobby {display:flex;flex-direction:column;height:100vh;height:100dvh}
+.in-lobby {display:flex;flex-direction:column;height:calc(var(--vh)*100)}
 .in-lobby main {flex:1;min-height:0;width:100%;max-width:none;padding:0}
 .in-lobby .split,.in-lobby .split.split {height:100%;min-height:300px;max-height:none}
 /* The duel splits the screen without card frames. */
@@ -263,15 +253,42 @@ html[lang=ru] .split h2 {font-size:clamp(32px,4.6vw,66px)}
 .in-duel .hint-toggle {min-height:26px;padding:2px 4px;font-size:clamp(11px,1.5vw,13px)}
 .in-duel .duel {gap:1px;background:var(--bg)}
 .in-duel .duel-card {border:0;border-radius:0}
-@media(max-height:520px) and (orientation:landscape){
-  .in-lobby .split,.in-lobby .split.split {min-height:0}
-  .split .copy {padding:10px 18px}
-  .split h2,html[lang=ru] .split h2 {font-size:clamp(18px,7.5vh,34px)}
-  .split .cast-count {margin:2px 0 8px}
-  .split .cast-count strong {font-size:clamp(18px,6vh,30px)}
-  .split .start {min-height:32px;padding:5px 12px;font-size:13px}
-  .split .lobby-ranking {min-height:30px;font-size:13px}
-}
+:where(.short) .in-lobby .split,:where(.short) .in-lobby .split.split {min-height:0}
+:where(.short) .split .copy {padding:10px 18px}
+:where(.short) .split h2,html:where(.short)[lang=ru] .split h2 {font-size:clamp(18px,var(--vh)*7.5,34px)}
+:where(.short) .split .cast-count {margin:2px 0 8px}
+:where(.short) .split .cast-count strong {font-size:clamp(18px,var(--vh)*6,30px)}
+:where(.short) .split .start {min-height:32px;padding:5px 12px;font-size:13px}
+:where(.short) .split .lobby-ranking {min-height:30px;font-size:13px}
 /* Computer menu: the opened half's picture can be grabbed and dragged up to its edges. */
 .split.drag .side.on {cursor:grab}
 .split.drag .side.dragging {cursor:grabbing}
+/* Touch menu: game.js moves the halves, their text and the border together; nothing is resized. */
+.split.touch .side {position:absolute;inset:0;transition:none;background:#100f14;will-change:transform}
+.split.touch .copy {transition:opacity .75s cubic-bezier(.2,.7,.2,1)}
+.split.touch .tint {transition:opacity .6s}
+.split.touch .seam {transition:none;left:0;top:0;will-change:transform}
+/* Brighter pictures for phones with a dim backlight; the shade stays only under the text. */
+.split.touch .grid img {filter:grayscale(1) contrast(1.05) brightness(.92)}
+.split.touch .side.off .tint::after {opacity:.22}
+.split.touch .side.on .tint {opacity:1}
+.split.touch .s-actors .tint {background:linear-gradient(90deg,#1b1610b3 0%,#1b161040 45%,#b38a3e1a 100%),linear-gradient(0deg,#0d0b10d9,transparent 42%)}
+.split.touch .s-actresses .tint {background:linear-gradient(270deg,#17132ab3 0%,#17132a40 45%,#7d6bd01a 100%),linear-gradient(0deg,#0d0b10d9,transparent 42%)}
+.split.touch .copy {text-shadow:0 1px 10px #000b}
+/* One step back in a duel */
+.stage-box {display:flex;align-items:center;gap:6px;min-width:0}
+.undo {position:relative;flex:none;width:34px;height:26px;padding:0;border-radius:6px;color:#edc872}
+.undo::before {content:"";position:absolute;left:14px;top:8px;width:9px;height:9px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
+.undo::after {content:"";position:absolute;inset:-7px -4px} /* easier to hit with a finger */
+.undo:disabled {opacity:.25;cursor:default}
+@media(hover:hover){.undo:not(:disabled):hover {background:#2b2835}}
+/* Sideways phone: the whole tournament setup fits one window */
+:where(.short) #dialog:has(#size) {width:min(600px,94vw);max-height:calc(var(--vh)*100 - 12px);padding:14px 18px}
+:where(.short) #dialog:has(#size) section {gap:8px}
+:where(.short) #dialog:has(#size) h2 {margin:0;font-size:22px;line-height:32px}
+:where(.short) #dialog:has(#size) .close {top:8px;right:10px;width:38px;height:38px}
+:where(.short) #size legend {margin-bottom:6px;font-size:14px}
+:where(.short) .size-grid {grid-template-columns:repeat(6,minmax(0,1fr))}
+:where(.short) .size-grid span {min-height:44px}
+:where(.short) #dialog:has(#size) p {font-size:14px;line-height:1.3}
+:where(.short) #dialog:has(#size) .action {margin-top:0;min-height:42px;padding:8px 18px}
