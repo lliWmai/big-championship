@@ -2,6 +2,27 @@
 if (location.href.startsWith('file:///android_asset/')) {
   document.documentElement.classList.add('android-app');
 }
+// Phones held sideways get a compact layout (html.short), upright ones a stacked menu (html.tall)
+// and stacked duels (html.upright). Chrome on Android can open a page
+// sideways while still reporting the upright height: the layout then runs far below the screen
+// until a reload. A page taller than the screen's short side gives that away; cap it (--vh is 1% of the height).
+const shapes = {
+  short: matchMedia('(max-height:520px) and (orientation:landscape)'),
+  tall: matchMedia('(max-width:700px) and (min-height:521px)'),
+  upright: matchMedia('(max-width:640px) and (orientation:portrait)')
+};
+function fitScreen() {
+  const root = document.documentElement, side = Math.min(screen.width, screen.height);
+  const stale = matchMedia('(pointer: coarse)').matches && side <= 520 && innerWidth > side * 1.2 && innerHeight > side;
+  for (const name in shapes) root.classList.toggle(name, stale ? name === 'short' : shapes[name].matches);
+  // leave room for the status and address bars, which the page can't measure in this state
+  if (stale) root.style.setProperty('--vh', (side - 92) / 100 + 'px');
+  else root.style.removeProperty('--vh');
+}
+fitScreen();
+for (const name of ['resize', 'orientationchange', 'pageshow']) addEventListener(name, fitScreen);
+for (const name in shapes) shapes[name].addEventListener('change', fitScreen);
+window.visualViewport?.addEventListener('resize', fitScreen);
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const ranking = document.querySelector('#ranking');
@@ -21,7 +42,7 @@ const FR = {
   'ACTORS':'ACTEURS', 'ACTRESSES':'ACTRICES', 'Actor rankings':'Classements des acteurs', 'Actress rankings':'Classements des actrices',
   'BIG CHAMPIONSHIP home':'BIG CHAMPIONSHIP — accueil', 'Best Actor Winner':'Vainqueur du championnat', 'Best Actress Winner':'Gagnante du championnat',
   'Best<br>actor':'Meilleur<br>acteur', 'Best<br>actress':'Meilleure<br>actrice', 'BEST ACTOR':'MEILLEUR ACTEUR', 'BEST ACTRESS':'MEILLEURE ACTRICE',
-  'Bracket progress':'Progression du tournoi', 'Championships':'Championnats',
+  'Back to the previous pair':'Revenir au duel précédent', 'Bracket progress':'Progression du tournoi', 'Championships':'Championnats',
   'Choose a bracket size. In each pair, choose who you want to advance to the next round. Tap their name to see some of their best-known work. The final pick wins your championship.':
     'Choisis la taille du tableau. Dans chaque duel, choisis qui passe au tour suivant. Touche un nom pour voir ses films les plus connus. Le dernier choix remporte ton championnat.',
   'Choose the stronger performance. Tough choice? Whose films would you watch again?':'Choisis la meilleure interprétation. Choix difficile ? De qui reverrais-tu les films ?',
@@ -189,18 +210,30 @@ function lobby() {
 // Split main menu. The halves resize with CSS; every frame the pictures are placed from the
 // halves' current size, so the border, zoom and picture move as one and no gap can open.
 // Computers: the early look, and the opened half's picture can be dragged up to its edges.
-// Touch screens: a tap pins a half, and sliding a finger pans it.
+// Touch screens: a tap pins a half, and sliding a finger pans it. There the halves never change
+// size: the second one slides over the first, and the border, pictures and text are all moved
+// here in the same frame, so the text can't shake against the moving edge.
 let menuOpen = ''; // the half pinned by a tap survives a redraw (e.g. language change)
 const menuDrag = {}; // where each half's picture was dragged on a computer; kept for this launch only
 function splitMenu(split) {
   const sides = [...split.querySelectorAll('.side')];
   const pc = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const narrow = matchMedia('(max-width:700px) and (min-height:521px)');
+  const narrow = {get matches() { return document.documentElement.classList.contains('tall'); }};
   const OPEN = pc ? 1.12 : 1.2, REST = 1.06, GLIDE = 130, GROW = 1.7/2.25, SHRINK = .55/2.25;
   split.classList.toggle('drag', pc);
+  split.classList.toggle('touch', !pc);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const edge = {at:0, from:0, to:0, start:0, t:1}; // touch: where the border is, along the split
+  // the same curve as the CSS transitions, cubic-bezier(.2,.7,.2,1)
+  const ease = x => {
+    if (x <= 0 || x >= 1) return x <= 0 ? 0 : 1;
+    let a = 0, b = 1, u = x;
+    for (let n = 0; n < 20; n++) { u = (a + b) / 2; if (.6*u*(1-u)*(1-u) + .6*u*u*(1-u) + u*u*u < x) a = u; else b = u; }
+    return 2.1*u*(1-u)*(1-u) + 3*u*u*(1-u) + u*u*u;
+  };
   let active = '', px = 0, py = 0, tpx = 0, tpy = 0, raf = 0, until = 0, opening = false, drag = null, swallow = false;
   const clamp = (n, a, b) => a > b ? (a + b) / 2 : Math.min(Math.max(n, a), b);
-  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, vx:0, vy:0, fx:0, fy:0, ox:0, oy:0, lx:null, ly:null}]));
+  const st = new Map(sides.map(s => [s, {sc:REST, sc0:REST, sh:0, sh0:0, from:0, to:0, dx:0, dy:0, vx:0, vy:0, fx:0, fy:0, ox:0, oy:0, lx:null, ly:null, cs:1, cs0:1, cs1:1, dr:1, dr0:1, dr1:1}]));
   // Grid geometry doesn't change while the halves resize (only where it hangs from), so read it rarely.
   let geo = new Map();
   // exact (fractional) sizes: whole-pixel ones leave a hairline gap at the edges
@@ -216,14 +249,42 @@ function splitMenu(split) {
       fx:fb.left - b.left + fb.width / 2, fy:fb.top - b.top + fb.height * .45});
     g.style.transform = keep;
     const acts = s.querySelector('.acts'); // how far a closed half slides its buttons out of view
-    if (acts) s.style.setProperty('--ah', acts.offsetHeight + 'px');
+    if (acts) { st.get(s).ah = acts.offsetHeight; s.style.setProperty('--ah', acts.offsetHeight + 'px'); }
   });
-  const size = s => narrow.matches ? box(s).height : box(s).width;
+  // the visible part of a half
+  const area = (s, i) => {
+    if (pc) { const r = box(s); return {w:r.width, h:r.height}; }
+    const W = split.clientWidth, H = split.clientHeight;
+    return narrow.matches ? {w:W, h:i ? H - edge.at : edge.at} : {w:i ? W - edge.at : edge.at, h:H};
+  };
+  const size = s => { const a = area(s, sides.indexOf(s)); return narrow.matches ? a.h : a.w; };
+  // how far this half's switch has got, 0 to 1
+  const progress = s => {
+    if (!pc) return edge.t;
+    const p = st.get(s), span = p.to - p.from;
+    return span ? Math.min(Math.max((size(s) - p.from) / span, 0), 1) : 1;
+  };
+  const edgeFor = k => (narrow.matches ? split.clientHeight : split.clientWidth) * (!k ? .5 : sides[0].dataset.k === k ? GROW : SHRINK);
+  // touch: move the border and everything that hangs on it
+  const layout = () => {
+    const H = split.clientHeight, b = edge.at, up = narrow.matches;
+    const xy = (x, y) => `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
+    sides.forEach((s, i) => {
+      const p = st.get(s);
+      p.cs = p.cs0 + (p.cs1 - p.cs0) * edge.t; p.dr = p.dr0 + (p.dr1 - p.dr0) * edge.t;
+      // text and shading stay by the visible bottom (upright) or outer side (sideways) of the half
+      const x = i && !up ? -b : 0, y = up ? (i ? -b : b - H) : 0;
+      if (i) s.style.transform = up ? xy(0, b) : xy(b, 0);
+      s.querySelector('.tint').style.transform = xy(x, y);
+      s.querySelector('.copy').style.transform = xy(x, y + (p.ah || 0) * p.dr) + ` scale(${p.cs.toFixed(4)})`;
+    });
+    split.querySelector('.seam').style.transform = up ? xy(0, b - 1) : xy(b - 1, 0);
+  };
   const shiftFor = (s, i, k) => narrow.matches ? 0 : (i === 0 ? -1 : 1) * (k && s.dataset.k !== k ? 40 : 14);
   // place one half: base is the wanted offset; returns the offset actually used (never past the edges)
   const place = (s, i, w, h, sc, extraX, extraY, baseX, baseY) => {
     const m = geo.get(s);
-    const gl = m.gl + (i === 1 && !narrow.matches ? w - m.w : 0), gt = m.gt + (i === 1 && narrow.matches ? h - m.h : 0);
+    const gl = m.gl + (pc && i === 1 && !narrow.matches ? w - m.w : 0), gt = m.gt + (pc && i === 1 && narrow.matches ? h - m.h : 0);
     const vl = gl + m.Wb * (1 - sc) / 2, vt = gt + m.Hb * (1 - sc) / 2;
     const x = clamp(baseX + extraX, w - (vl + m.W * sc), -vl), y = clamp(baseY + extraY, h - (vt + m.H * sc), -vt);
     return {x, y, vl, vt};
@@ -242,11 +303,17 @@ function splitMenu(split) {
     const dt = Math.min(Math.max(now - (last || now - 16), 1), 50); last = now;
     px += (tpx - px) * .12; py += (tpy - py) * .12;
     let busy = Math.abs(tpx - px) + Math.abs(tpy - py) > .002 || now < until;
+    if (!pc) {
+      edge.t = still ? 1 : ease((now - edge.start) / 750);
+      edge.at = edge.from + (edge.to - edge.from) * edge.t;
+      if (edge.t < 1) busy = true;
+      layout();
+    }
     sides.forEach((s, i) => {
-      const p = st.get(s), g = s.querySelector('.grid'), r = box(s), w = r.width, h = r.height;
+      const p = st.get(s), g = s.querySelector('.grid'), {w, h} = area(s, i);
       if (!geo.has(s)) return;
       // progress of this half's resize decides how far zoom and shift have moved
-      const span = p.to - p.from, t = span ? Math.min(Math.max((size(s) - p.from) / span, 0), 1) : 1;
+      const t = progress(s);
       const sc = p.sc0 + (p.sc - p.sc0) * t, shift = p.sh0 + (p.sh - p.sh0) * t;
       const ex = px * -26 + shift, ey = py * -18, k = s.dataset.k;
       // the picture follows the lead face; a drag or pan is kept as an offset from there
@@ -282,13 +349,16 @@ function splitMenu(split) {
     if (k === active) return;
     const total = narrow.matches ? split.clientHeight : split.clientWidth;
     sides.forEach((s, i) => {
-      const p = st.get(s), t = p.to - p.from ? Math.min(Math.max((size(s) - p.from) / (p.to - p.from), 0), 1) : 1;
+      const p = st.get(s), t = progress(s);
       // start from wherever the last animation got to, so a quick switch back doesn't jump
       p.sc0 = p.sc0 + (p.sc - p.sc0) * t; p.sh0 = p.sh0 + (p.sh - p.sh0) * t;
       const o = p.ux === undefined ? offset(s, t) : {x:p.ux, y:p.uy}; p.ox = o.x; p.oy = o.y; p.dx = p.dy = p.vx = p.vy = 0;
       p.from = size(s); p.to = total * (!k ? .5 : s.dataset.k === k ? GROW : SHRINK);
       p.sc = s.dataset.k === k ? OPEN : REST; p.sh = shiftFor(s, i, k);
+      // a closed half's text shrinks and its buttons sink out of view
+      p.cs0 = p.cs; p.dr0 = p.dr; p.cs1 = k && s.dataset.k !== k ? .62 : 1; p.dr1 = !k ? 1 : s.dataset.k === k ? 0 : .62;
     });
+    if (!pc) { edge.from = edge.at; edge.to = edgeFor(k); edge.start = performance.now(); edge.t = 0; }
     active = menuOpen = k;
     sides.forEach(s => { s.classList.toggle('on', s.dataset.k === k); s.classList.toggle('off', !!k && s.dataset.k !== k); });
     const i = sides.findIndex(s => s.dataset.k === k);
@@ -355,14 +425,16 @@ function splitMenu(split) {
   measure();
   active = '__';
   set(menuOpen); // a redraw (e.g. language change) keeps the opened half
-  sides.forEach(s => { const p = st.get(s); p.sc0 = p.sc; p.sh0 = p.sh; p.from = p.to; }); // no animation on first paint
+  sides.forEach(s => { const p = st.get(s); p.sc0 = p.sc; p.sh0 = p.sh; p.from = p.to; p.cs0 = p.cs1; p.dr0 = p.dr1; }); // no animation on first paint
+  edge.at = edge.from = edge.to; edge.start = -1e4; edge.t = 1;
   tick(performance.now());
   let lastW = split.clientWidth, lastH = split.clientHeight;
   new ResizeObserver(() => {
     if (!split.isConnected || (split.clientWidth === lastW && split.clientHeight === lastH)) return;
     lastW = split.clientWidth; lastH = split.clientHeight;
     const total = narrow.matches ? lastH : lastW;
-    sides.forEach(s => { const p = st.get(s); p.from = p.to = total * (!active ? .5 : s.dataset.k === active ? GROW : SHRINK); p.sc0 = p.sc; p.sh0 = p.sh = shiftFor(s, sides.indexOf(s), active); });
+    sides.forEach(s => { const p = st.get(s); p.from = p.to = total * (!active ? .5 : s.dataset.k === active ? GROW : SHRINK); p.sc0 = p.sc; p.sh0 = p.sh = shiftFor(s, sides.indexOf(s), active); p.cs0 = p.cs1; p.dr0 = p.dr1; });
+    edge.at = edge.from = edge.to = edgeFor(active); edge.start = -1e4; edge.t = 1;
     refresh();
   }).observe(split);
   sides.forEach(s => s.querySelectorAll('img').forEach(img => img.complete || img.addEventListener('load', refresh, {once:true})));
@@ -456,7 +528,9 @@ function showGame() {
     const image=new Image(); image.src=src.replace(/\.mp4$/,'.jpg'); image.decode?.().catch(() => {});
     if (!warmedClips.has(src) && location.protocol.startsWith('http')) { warmedClips.add(src); fetch(src).catch(() => warmedClips.delete(src)); }
   }
-  show(`<div class="match-info"><h2 class="stage">${stage}</h2>
+  // One step back per pair: allowed again only after a new choice.
+  const canUndo = run.votes.length > 0 && run.back !== false;
+  show(`<div class="match-info"><div class="stage-box"><button class="undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="${t('Back to the previous pair','Вернуться к предыдущей паре')}"></button><h2 class="stage">${stage}</h2></div>
     <strong class="pair-count" aria-label="${pairLabel}">${pairNumber}<small>/${pairCount}</small></strong>
     <div class="hint"><button class="hint-toggle" aria-expanded="false" aria-controls="choice-tip">${t('Choose the best',female() ? 'Выбери лучшую' : 'Выбери лучшего',female() ? 'Choisis la meilleure' : 'Choisis le meilleur')} ⓘ</button>
     <div id="choice-tip" hidden><p>${t('Choose the stronger performance. Tough choice? Whose films would you watch again?',
@@ -631,7 +705,7 @@ function pick(id) {
   if(scene !== 'duel' || performance.now()<lockUntil || !bracket(run).pair.includes(id)) return;
   lockUntil=performance.now()+350;
   app.querySelector('[data-pick="'+CSS.escape(id)+'"]').closest('.duel-card').classList.add('advance');
-  run.votes.push(id); save(key(), run);
+  run.votes.push(id); run.back = true; save(key(), run);
   if (run.votes.length === run.seed.length - 1) {
     lastResult = run;
     rememberResult(run);
@@ -642,6 +716,12 @@ function pick(id) {
   const activeRun=run;
   setTimeout(()=>{if(scene==='duel' && run===activeRun) showGame();},220);
 }
+function undo() {
+  if (scene !== 'duel' || performance.now() < lockUntil || !run.votes.length || run.back === false) return;
+  lockUntil = performance.now() + 350;
+  run.votes.pop(); run.back = false; save(key(), run);
+  showGame();
+}
 document.addEventListener('click',event=>{
   const tip=app.querySelector('#choice-tip:not([hidden])');
   if(tip && !event.target.closest('.hint-toggle')) {
@@ -651,7 +731,7 @@ document.addEventListener('click',event=>{
     event.stopPropagation();
   }
 },true);
-const actions={setup,begin,resume:showGame,lobby,standings};
+const actions={setup,begin,resume:showGame,lobby,standings,undo};
 document.addEventListener('click',e=>{
   const button=e.target.closest('button');
   if(!button) return;
